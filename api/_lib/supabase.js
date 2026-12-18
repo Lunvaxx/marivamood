@@ -18,11 +18,38 @@ export const ALL_CATEGORIES = new Set([
 
 let cachedClient = null;
 
+function readEnvClean(name) {
+  return String(process.env[name] || '').trim();
+}
+
+export function getSupabaseUrl() {
+  return readEnvClean('SUPABASE_URL').replace(/\/+$/, '');
+}
+
+function describeJwtKey(key) {
+  if (!key) return 'vacia';
+  if (key.startsWith('sb_secret_')) return 'sb_secret';
+  if (key.startsWith('sb_publishable_')) return 'sb_publishable';
+  if (key.startsWith('eyJ')) {
+    const parts = key.split('.');
+    if (parts.length === 3) {
+      try {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        return `legacy_jwt(role=${payload.role || '?'},ref=${payload.ref || '?'})`;
+      } catch {
+        return 'legacy_jwt(ilegible)';
+      }
+    }
+    return 'legacy_jwt(malformado)';
+  }
+  return 'otro_formato';
+}
+
 export function getSupabaseAdmin() {
   if (cachedClient) return cachedClient;
 
-  const url = process.env.SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = getSupabaseUrl();
+  const serviceKey = readEnvClean('SUPABASE_SERVICE_ROLE_KEY');
 
   if (!url || !serviceKey) {
     throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en las variables de entorno.');
@@ -87,6 +114,33 @@ export async function requireUser(req, res) {
   const { data, error } = await supabase.auth.getUser(token);
 
   if (error || !data?.user) {
+    let tokenInfo = 'no_jwt';
+    const parts = token.split('.');
+    if (parts.length === 3) {
+      try {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        tokenInfo = `iss=${payload.iss || '?'} exp=${payload.exp || '?'} now=${Math.floor(Date.now() / 1000)}`;
+      } catch {
+        tokenInfo = 'jwt_ilegible';
+      }
+    }
+
+    let urlHost = 'invalida';
+    try {
+      urlHost = new URL(getSupabaseUrl()).host;
+    } catch {
+      urlHost = 'invalida';
+    }
+
+    console.error('[requireUser] getUser falló:', {
+      status: error?.status ?? null,
+      code: error?.code ?? null,
+      message: error?.message ?? 'sin_user',
+      urlHost,
+      serviceKeyInfo: describeJwtKey(readEnvClean('SUPABASE_SERVICE_ROLE_KEY')),
+      tokenInfo,
+    });
+
     res.status(401).json({ ok: false, error: 'INVALID_SESSION' });
     return null;
   }

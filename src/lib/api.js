@@ -10,6 +10,32 @@ export class ApiError extends Error {
   }
 }
 
+function extractApiError(payload, status) {
+  if (!payload || typeof payload !== 'object') {
+    return {
+      code: `HTTP_${status}`,
+      message: `La petición falló (HTTP ${status}).`,
+    };
+  }
+
+  const rawError = payload.error;
+  const nestedError = rawError && typeof rawError === 'object' ? rawError : null;
+
+  const code =
+    (typeof rawError === 'string' && rawError) ||
+    (typeof nestedError?.code === 'string' && nestedError.code) ||
+    (typeof payload.code === 'string' && payload.code) ||
+    `HTTP_${status}`;
+
+  const message =
+    (typeof payload.message === 'string' && payload.message.trim()) ||
+    (typeof nestedError?.message === 'string' && nestedError.message.trim()) ||
+    (typeof rawError === 'string' && rawError.trim()) ||
+    `La petición falló (HTTP ${status}).`;
+
+  return { code, message };
+}
+
 export async function apiFetch(path, options = {}) {
   const {
     method = 'GET',
@@ -59,10 +85,7 @@ export async function apiFetch(path, options = {}) {
   const payload = isJson ? await response.json() : await response.text();
 
   if (!response.ok || (isJson && payload && payload.ok === false)) {
-    const code = (isJson && payload?.error) || `HTTP_${response.status}`;
-    const message =
-      (isJson && (payload?.message || payload?.error)) ||
-      `La petición falló (HTTP ${response.status}).`;
+    const { code, message } = extractApiError(isJson ? payload : null, response.status);
 
     throw new ApiError(message, {
       code,
@@ -83,4 +106,4 @@ export async function apiFetch(path, options = {}) {
   }
 
   return payload;
-} 
+}
