@@ -1,12 +1,16 @@
 const PALETTES = {
-  lavender: { name: 'Lavanda', bg: '#151326', theme: '#151326' },
-  peach: { name: 'Melocotón', bg: '#21161A', theme: '#21161A' },
   mint: { name: 'Menta', bg: '#13201E', theme: '#13201E' },
-  sky: { name: 'Cielo', bg: '#131D29', theme: '#131D29' },
-  lemon: { name: 'Limón', bg: '#201F14', theme: '#201F14' },
-  coral: { name: 'Coral', bg: '#24161A', theme: '#24161A' },
-  rose: { name: 'Rosa Nube', bg: '#231622', theme: '#231622' },
-  galaxy: { name: 'Galaxia', bg: '#111022', theme: '#111022' },
+  peach: { name: 'Melocotón', bg: '#211715', theme: '#211715' },
+  lavender: { name: 'Lavanda', bg: '#191624', theme: '#191624' },
+  sky: { name: 'Cielo', bg: '#131B24', theme: '#131B24' },
+  berry: { name: 'Frambuesa', bg: '#21141B', theme: '#21141B' },
+  aqua: { name: 'Turquesa', bg: '#111F22', theme: '#111F22' },
+  sage: { name: 'Matcha', bg: '#172017', theme: '#172017' },
+  honey: { name: 'Miel', bg: '#211C12', theme: '#211C12' },
+  coral: { name: 'Coral', bg: '#221515', theme: '#221515' },
+  cherry: { name: 'Cereza', bg: '#211216', theme: '#211216' },
+  indigo: { name: 'Índigo', bg: '#131624', theme: '#131624' },
+  pearl: { name: 'Perla', bg: '#181B20', theme: '#181B20' },
 };
 
 export default function handler(req, res) {
@@ -14,10 +18,10 @@ export default function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
   }
 
-  const requested = String(req.query.color || 'lavender').toLowerCase().trim();
+  const requested = String(req.query.color || 'mint').toLowerCase().trim();
   const safeColor = Object.prototype.hasOwnProperty.call(PALETTES, requested)
     ? requested
-    : 'lavender';
+    : 'mint';
   const palette = PALETTES[safeColor];
 
   const manifest = {
