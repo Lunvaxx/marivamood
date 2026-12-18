@@ -1,30 +1,20 @@
 import { useState } from 'react';
 import { apiFetch } from '../lib/api.js';
 
-function extractItems(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.results)) return payload.results;
-  if (Array.isArray(payload?.items)) return payload.items;
-  if (Array.isArray(payload?.data)) return payload.data;
-  return [];
-}
-
-function getItemTitle(item) {
-  return item?.title || item?.name || item?.label || 'Sin título';
-}
-
-function getItemMeta(item) {
-  const parts = [];
-  if (item?.year || item?.release_year) parts.push(item.year || item.release_year);
-  if (item?.type || item?.kind || item?.category) parts.push(item.type || item.kind || item.category);
-  if (item?.source) parts.push(item.source);
-  return parts.join(' · ');
+function getSafeUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return null;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+  } catch {
+    return null;
+  }
 }
 
 export default function SearchProbe({ onMoodChange }) {
-  const [query, setQuery] = useState('matrix');
+  const [query, setQuery] = useState('arcane');
   const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState(null); // { ok, statusText, items, raw }
+  const [result, setResult] = useState(null);
   const [errorText, setErrorText] = useState('');
 
   async function handleSearch(event) {
@@ -38,13 +28,18 @@ export default function SearchProbe({ onMoodChange }) {
 
     try {
       const data = await apiFetch(`/api/search?q=${encodeURIComponent(clean)}`);
-      const items = extractItems(data);
+      const local = Array.isArray(data?.local) ? data.local : [];
+      const remote = Array.isArray(data?.remote) ? data.remote : [];
+      const total = local.length + remote.length;
+
       setResult({
-        statusText: items.length > 0 ? `${items.length} resultado(s)` : 'Respuesta OK',
-        items,
+        local,
+        remote,
+        remoteLimited: Boolean(data?.remote_limited),
         raw: data,
       });
-      if (onMoodChange) onMoodChange(items.length > 0 ? 'excited' : 'calm');
+
+      if (onMoodChange) onMoodChange(total > 0 ? 'excited' : 'calm');
     } catch (error) {
       setErrorText(`${error.message}${error.code ? ` (${error.code})` : ''}`);
       if (onMoodChange) onMoodChange('sleepy');
@@ -56,10 +51,10 @@ export default function SearchProbe({ onMoodChange }) {
   return (
     <section className="liquid-card panel-card">
       <div>
-        <h2 className="panel-title">Prueba real de /api/search</h2>
+        <h2 className="panel-title">Buscador conectado a /api/search</h2>
         <p className="panel-subtitle">
-          Envía tu token de sesión real a <code>/api/search</code> para confirmar que frontend y
-          servidor ya hablan entre sí.
+          Consulta primero tu catálogo global en Supabase y completa resultados con Wikidata o
+          Wikipedia.
         </p>
       </div>
 
@@ -72,8 +67,8 @@ export default function SearchProbe({ onMoodChange }) {
           onChange={(e) => setQuery(e.target.value)}
           disabled={loading}
         />
-        <button type="submit" className="btn-primary" disabled={loading || !query.trim()}>
-          {loading ? 'Buscando…' : 'Probar'}
+        <button type="submit" className="btn-primary" disabled={loading || query.trim().length < 2}>
+          {loading ? 'Buscando…' : 'Buscar'}
         </button>
       </form>
 
@@ -86,28 +81,69 @@ export default function SearchProbe({ onMoodChange }) {
       {result && (
         <>
           <div className="status-row">
-            <span className="status-pill is-ok">Conectado · {result.statusText}</span>
+            <span className="status-pill is-ok">
+              Conectado · {result.local.length} local(es) · {result.remote.length} remoto(s)
+            </span>
           </div>
 
-          {result.items.length > 0 && (
+          {result.remoteLimited && (
+            <div className="form-alert is-info">
+              Wikidata limitó peticiones temporalmente; prueba otra vez en unos segundos.
+            </div>
+          )}
+
+          {result.local.length > 0 && (
             <div className="search-results">
-              {result.items.slice(0, 5).map((item, idx) => {
-                if (!item || typeof item !== 'object') {
-                  return (
-                    <div key={idx} className="search-result-item">
-                      <span className="search-result-title">{String(item)}</span>
-                    </div>
-                  );
-                }
-                const meta = getItemMeta(item);
+              <div className="category-group-label">En tu catálogo</div>
+              {result.local.slice(0, 5).map((item) => (
+                <div key={item.id || `${item.source}-${item.external_id}`} className="search-result-item">
+                  <span className="search-result-title">{item.title}</span>
+                  <span className="search-result-meta">
+                    {[item.year, item.category, item.source].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {result.remote.length > 0 && (
+            <div className="search-results">
+              <div className="category-group-label">En Wikidata / Wikipedia</div>
+              {result.remote.slice(0, 5).map((item) => {
+                const safeLink = getSafeUrl(item.wiki_url);
                 return (
-                  <div key={item.id || item.qid || idx} className="search-result-item">
-                    <span className="search-result-title">{getItemTitle(item)}</span>
-                    {meta && <span className="search-result-meta">{meta}</span>}
+                  <div
+                    key={`${item.source}-${item.external_id}`}
+                    className="search-result-item"
+                  >
+                    <span className="search-result-title">{item.title}</span>
+                    {item.description && (
+                      <span className="search-result-meta">{item.description}</span>
+                    )}
+                    <span className="search-result-meta">
+                      {item.source} · {item.external_id}
+                      {safeLink && (
+                        <>
+                          {' · '}
+                          <a
+                            className="search-result-link"
+                            href={safeLink}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            Ver ficha
+                          </a>
+                        </>
+                      )}
+                    </span>
                   </div>
                 );
               })}
             </div>
+          )}
+
+          {result.local.length === 0 && result.remote.length === 0 && (
+            <p className="panel-subtitle">No aparecieron resultados para esta búsqueda.</p>
           )}
 
           <details className="raw-json-box">

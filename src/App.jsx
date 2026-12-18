@@ -4,6 +4,7 @@ import CabinScene from './components/CabinScene.jsx';
 import SearchProbe from './components/SearchProbe.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
 import ThemeDock from './components/ThemeDock.jsx';
+import { apiFetch } from './lib/api.js';
 import { applyTheme, getInitialPreferences, getPaletteById } from './lib/palettes.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 
@@ -30,6 +31,10 @@ const NEXT_STEPS = [
   'Probar /api/ai desde la interfaz',
 ];
 
+function normalizeUsername(raw) {
+  return String(raw || '').trim().replace(/^@+/, '').toLowerCase();
+}
+
 export default function App() {
   const initial = useMemo(() => getInitialPreferences(), []);
   const [paletteId, setPaletteId] = useState(initial.palette);
@@ -43,10 +48,18 @@ export default function App() {
   const [signingOut, setSigningOut] = useState(false);
   const [manifestState, setManifestState] = useState({ status: 'idle', text: 'Sin comprobar' });
 
+  const [resolvedUsername, setResolvedUsername] = useState('');
+  const [claimInput, setClaimInput] = useState('');
+  const [claimCheck, setClaimCheck] = useState({ state: 'idle', text: '' });
+  const [claimSaving, setClaimSaving] = useState(false);
+  const [claimFeedback, setClaimFeedback] = useState(null);
+
   const activePalette = useMemo(() => getPaletteById(paletteId), [paletteId]);
   const currentPhrase = SLIME_PHRASES[themeMode][phraseIdx % SLIME_PHRASES[themeMode].length];
-  const displayName =
-    session?.user?.user_metadata?.display_name || session?.user?.email || 'Cuenta activa';
+  const activeUsername = resolvedUsername || session?.user?.user_metadata?.username || '';
+  const displayName = activeUsername
+    ? `@${activeUsername}`
+    : session?.user?.user_metadata?.display_name || session?.user?.email || 'Cuenta activa';
   const shortUserId = session?.user?.id
     ? `${session.user.id.slice(0, 8)}…${session.user.id.slice(-4)}`
     : '—';
@@ -87,6 +100,10 @@ export default function App() {
         setMood('excited');
       } else if (event === 'SIGNED_OUT') {
         setIsRecovery(false);
+        setResolvedUsername('');
+        setClaimInput('');
+        setClaimCheck({ state: 'idle', text: '' });
+        setClaimFeedback(null);
         setMood('happy');
       }
     });
@@ -96,6 +113,52 @@ export default function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!session || isRecovery) return undefined;
+
+    const clean = normalizeUsername(claimInput);
+    if (!clean) {
+      setClaimCheck({ state: 'idle', text: '' });
+      return undefined;
+    }
+    if (clean.length < 3) {
+      setClaimCheck({ state: 'invalid', text: 'Mínimo 3 caracteres.' });
+      return undefined;
+    }
+    if (!/^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$/.test(clean) || /[._]{2}/.test(clean)) {
+      setClaimCheck({
+        state: 'invalid',
+        text: 'Solo letras, números, punto o guion bajo sin repetir seguidos.',
+      });
+      return undefined;
+    }
+
+    let cancelled = false;
+    setClaimCheck({ state: 'checking', text: 'Comprobando…' });
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch(
+          `/api/auth?action=check&username=${encodeURIComponent(clean)}`,
+          { auth: false }
+        );
+        if (cancelled) return;
+        setClaimCheck({
+          state: res.available ? 'available' : 'taken',
+          text: res.message || (res.available ? `@${res.username} está libre.` : 'Ya está ocupado.'),
+        });
+      } catch {
+        if (cancelled) return;
+        setClaimCheck({ state: 'idle', text: '' });
+      }
+    }, 420);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [claimInput, session, isRecovery]);
 
   function handleSelectPalette(nextId) {
     setPaletteId(nextId);
@@ -119,6 +182,43 @@ export default function App() {
       const next = (MOOD_CYCLE.indexOf(prev) + 1) % MOOD_CYCLE.length;
       return MOOD_CYCLE[next];
     });
+  }
+
+  async function handleClaimUsername(event) {
+    event.preventDefault();
+    const clean = normalizeUsername(claimInput);
+    if (!clean) return;
+
+    setClaimSaving(true);
+    setClaimFeedback(null);
+
+    try {
+      const res = await apiFetch('/api/auth', {
+        method: 'POST',
+        body: { action: 'claim_username', username: clean },
+      });
+
+      setResolvedUsername(res.username);
+      setClaimInput('');
+      setClaimCheck({ state: 'idle', text: '' });
+      setClaimFeedback({
+        type: 'ok',
+        text: res.message || `Tu usuario ahora es @${res.username}.`,
+      });
+      setMood('excited');
+
+      if (supabase) {
+        await supabase.auth.refreshSession().catch(() => {});
+      }
+    } catch (error) {
+      setClaimFeedback({
+        type: 'error',
+        text: error.message || 'No se pudo guardar el usuario.',
+      });
+      setMood('sleepy');
+    } finally {
+      setClaimSaving(false);
+    }
   }
 
   async function handleSignOut() {
@@ -163,7 +263,9 @@ export default function App() {
           <div className="brand-group">
             <span className="brand-dot" />
             <h1 className="brand-title">Mariva Mood</h1>
-            <span className="brand-badge">{session && !isRecovery ? 'Sesión activa' : 'Fase 5'}</span>
+            <span className="brand-badge">
+              {session && !isRecovery ? 'Sesión activa' : 'Fase 5'}
+            </span>
           </div>
 
           <div className="topbar-actions">
@@ -194,8 +296,8 @@ export default function App() {
                 pública <code>anon</code> / <code>publishable</code> (nunca <code>service_role</code>):
               </p>
               <pre className="setup-code">
-{`VITE_SUPABASE_URL=https://jajucgibxtffjdysbylh.supabase.co
-VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
+{`VITE_SUPABASE_URL=https://TU-PROYECTO.supabase.co
+VITE_SUPABASE_ANON_KEY=tu_clave_publica`}
               </pre>
             </div>
 
@@ -231,8 +333,8 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
               </div>
               <h2 className="hero-heading">Tu refugio para decidir sin dar vueltas</h2>
               <p className="hero-copy">
-                Inicia sesión para conectar con Supabase y desbloquear las llamadas privadas a tu
-                servidor <code>/api/*</code>.
+                Entra con tu <strong>@usuario</strong> (o correo) para acceder a tus salas y
+                búsquedas conectadas con tu servidor <code>/api/*</code>.
               </p>
               <SlimeMascot
                 palette={activePalette}
@@ -247,6 +349,7 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
               isRecovery={isRecovery}
               onPasswordUpdated={() => setIsRecovery(false)}
               onMoodChange={setMood}
+              onUsernameResolved={setResolvedUsername}
             />
           </section>
         ) : (
@@ -258,8 +361,10 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
                 </div>
                 <h2 className="hero-heading">Hola, {displayName}</h2>
                 <p className="hero-copy">
-                  Tu navegador ya mantiene la sesión con Supabase y adjunta el token{' '}
-                  <code>Bearer</code> automáticamente en cada llamada a tu servidor.
+                  Tu sesión ya se comunica con Supabase y <code>/api/*</code> sin errores.
+                  {activeUsername
+                    ? ` A partir de ahora puedes entrar siempre usando @${activeUsername}.`
+                    : ' Elige tu @usuario abajo para no tener que escribir tu correo al entrar.'}
                 </p>
                 <div className="hero-actions">
                   <button type="button" className="btn-primary" onClick={handleSlimeTap}>
@@ -290,14 +395,19 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
 
               <section className="liquid-card panel-card">
                 <div>
-                  <h2 className="panel-title">Estado de la conexión</h2>
+                  <h2 className="panel-title">Tu cuenta y @usuario</h2>
                   <p className="panel-subtitle">
-                    Comprobación rápida de tu sesión actual y de lo que queda por enlazar en la
-                    Fase 5 · Parte 2.
+                    Comprueba tu usuario legible para entrar sin recordar el correo cada vez.
                   </p>
                 </div>
 
                 <div className="session-meta">
+                  <div className="meta-item">
+                    <span className="meta-label">Usuario</span>
+                    <span className="meta-value">
+                      {activeUsername ? `@${activeUsername}` : 'Sin asignar todavía'}
+                    </span>
+                  </div>
                   <div className="meta-item">
                     <span className="meta-label">Correo</span>
                     <span className="meta-value">{session.user.email}</span>
@@ -307,6 +417,53 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
                     <span className="meta-value">{shortUserId}</span>
                   </div>
                 </div>
+
+                <form className="auth-form" onSubmit={handleClaimUsername} noValidate>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="claim-username">
+                      {activeUsername ? 'Cambiar @usuario' : 'Asignar tu @usuario'}
+                    </label>
+                    <div className="search-bar">
+                      <input
+                        id="claim-username"
+                        type="text"
+                        className="field-input"
+                        placeholder="Ej. lunvaxx"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        maxLength={21}
+                        value={claimInput}
+                        onChange={(e) => setClaimInput(e.target.value)}
+                        disabled={claimSaving}
+                      />
+                      <button
+                        type="submit"
+                        className="btn-primary"
+                        disabled={
+                          claimSaving ||
+                          !claimInput.trim() ||
+                          claimCheck.state === 'taken' ||
+                          claimCheck.state === 'invalid' ||
+                          claimCheck.state === 'checking'
+                        }
+                      >
+                        {claimSaving ? 'Guardando…' : 'Guardar'}
+                      </button>
+                    </div>
+                    {claimCheck.text && (
+                      <span className={`username-status is-${claimCheck.state}`}>
+                        {claimCheck.text}
+                      </span>
+                    )}
+                  </div>
+
+                  {claimFeedback && (
+                    <div className={`form-alert is-${claimFeedback.type}`} role="status">
+                      {claimFeedback.text}
+                    </div>
+                  )}
+                </form>
 
                 <div>
                   <div className="category-group-label">Siguiente bloque (Parte 2)</div>

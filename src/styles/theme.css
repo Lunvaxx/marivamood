@@ -1576,6 +1576,29 @@ html[data-theme='day'] .ember {
   word-break: break-word;
 }
 
+/* ---------- Estado de disponibilidad de @usuario y enlaces de búsqueda ---------- */
+.username-status {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.username-status.is-available {
+  color: var(--accent);
+}
+
+.username-status.is-taken,
+.username-status.is-invalid {
+  color: #ff8e8e;
+}
+
+.search-result-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 @media (max-width: 780px) {
   .topbar {
     border-radius: 24px;
