@@ -3,6 +3,14 @@ import { useEffect, useRef, useState } from 'react';
 const INTERACTIVE_SELECTOR =
   'button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="menuitem"]';
 
+const BLOB_SPECS = [
+  { lerp: 1.0, baseR: 7.4, wobbleAmp: 0.5, freq: 4.8, phase: 0.0 },
+  { lerp: 0.64, baseR: 6.2, wobbleAmp: 1.15, freq: 6.4, phase: 1.2 },
+  { lerp: 0.55, baseR: 4.9, wobbleAmp: 1.35, freq: 5.9, phase: 2.5 },
+  { lerp: 0.46, baseR: 3.6, wobbleAmp: 1.1, freq: 5.4, phase: 3.8 },
+  { lerp: 0.38, baseR: 2.3, wobbleAmp: 0.7, freq: 5.0, phase: 5.1 },
+];
+
 export default function SlimeCursor({ enabled = true }) {
   const [supported, setSupported] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -10,9 +18,10 @@ export default function SlimeCursor({ enabled = true }) {
   const [hovering, setHovering] = useState(false);
 
   const headRef = useRef(null);
-  const tailRef = useRef(null);
+  const blobRefs = useRef([]);
+  const visibleRef = useRef(false);
   const targetPos = useRef({ x: -100, y: -100 });
-  const tailPos = useRef({ x: -100, y: -100 });
+  const blobsPos = useRef(BLOB_SPECS.map(() => ({ x: -100, y: -100 })));
   const rafRef = useRef(0);
 
   useEffect(() => {
@@ -29,6 +38,8 @@ export default function SlimeCursor({ enabled = true }) {
   useEffect(() => {
     if (!isActive) {
       document.documentElement.classList.remove('has-slime-cursor');
+      visibleRef.current = false;
+      setVisible(false);
       return undefined;
     }
 
@@ -42,8 +53,11 @@ export default function SlimeCursor({ enabled = true }) {
         headRef.current.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
       }
 
-      if (!visible) {
-        tailPos.current = { x: clientX, y: clientY };
+      if (!visibleRef.current) {
+        const anchorX = clientX + 12;
+        const anchorY = clientY + 12;
+        blobsPos.current = BLOB_SPECS.map(() => ({ x: anchorX, y: anchorY }));
+        visibleRef.current = true;
         setVisible(true);
       }
 
@@ -60,37 +74,47 @@ export default function SlimeCursor({ enabled = true }) {
     }
 
     function handleLeave() {
+      visibleRef.current = false;
       setVisible(false);
       setPressed(false);
     }
 
-    function handleEnter() {
-      setVisible(true);
-    }
+    function animate(now) {
+      const t = now * 0.001;
+      const anchorX = targetPos.current.x + 12;
+      const anchorY = targetPos.current.y + 12;
+      const points = blobsPos.current;
 
-    function animateTail() {
-      const dx = targetPos.current.x - tailPos.current.x;
-      const dy = targetPos.current.y - tailPos.current.y;
+      for (let i = 0; i < BLOB_SPECS.length; i += 1) {
+        const spec = BLOB_SPECS[i];
+        const leader = i === 0 ? { x: anchorX, y: anchorY } : points[i - 1];
+        const current = points[i];
 
-      tailPos.current.x += dx * 0.24;
-      tailPos.current.y += dy * 0.24;
+        current.x += (leader.x - current.x) * spec.lerp;
+        current.y += (leader.y - current.y) * spec.lerp;
 
-      const speed = Math.hypot(dx, dy);
-      const stretch = Math.min(1.45, 1 + speed * 0.015);
+        const speed = Math.hypot(leader.x - current.x, leader.y - current.y);
+        const organicScale = Math.min(1.35, 0.35 + speed * 0.045);
+        const wobbleX = Math.sin(t * spec.freq + spec.phase) * spec.wobbleAmp * organicScale;
+        const wobbleY = Math.cos(t * (spec.freq * 0.9) + spec.phase) * spec.wobbleAmp * organicScale;
+        const pulseR = spec.baseR + Math.sin(t * 5.2 + spec.phase) * 0.35;
 
-      if (tailRef.current) {
-        tailRef.current.style.transform = `translate3d(${tailPos.current.x}px, ${tailPos.current.y}px, 0) scale(${stretch})`;
+        const circle = blobRefs.current[i];
+        if (circle) {
+          circle.setAttribute('cx', (current.x + wobbleX).toFixed(2));
+          circle.setAttribute('cy', (current.y + wobbleY).toFixed(2));
+          circle.setAttribute('r', Math.max(1.2, pulseR).toFixed(2));
+        }
       }
 
-      rafRef.current = window.requestAnimationFrame(animateTail);
+      rafRef.current = window.requestAnimationFrame(animate);
     }
 
     window.addEventListener('mousemove', handleMove, { passive: true });
     window.addEventListener('mousedown', handleDown, { passive: true });
     window.addEventListener('mouseup', handleUp, { passive: true });
     document.addEventListener('mouseleave', handleLeave);
-    document.addEventListener('mouseenter', handleEnter);
-    rafRef.current = window.requestAnimationFrame(animateTail);
+    rafRef.current = window.requestAnimationFrame(animate);
 
     return () => {
       document.documentElement.classList.remove('has-slime-cursor');
@@ -98,10 +122,9 @@ export default function SlimeCursor({ enabled = true }) {
       window.removeEventListener('mousedown', handleDown);
       window.removeEventListener('mouseup', handleUp);
       document.removeEventListener('mouseleave', handleLeave);
-      document.removeEventListener('mouseenter', handleEnter);
       window.cancelAnimationFrame(rafRef.current);
     };
-  }, [isActive, visible]);
+  }, [isActive]);
 
   if (!isActive) return null;
 
@@ -110,16 +133,50 @@ export default function SlimeCursor({ enabled = true }) {
       className={`slime-cursor-layer ${visible ? 'is-visible' : ''}`}
       aria-hidden="true"
     >
-      {/* Gota / estela gelatinosa que sigue el rastro */}
-      <div ref={tailRef} className="slime-cursor-tail">
-        <svg width="34" height="34" viewBox="0 0 34 34" fill="none">
-          <path
-            d="M14 14 C19 16, 26 21, 29 26 C31 29.5, 27.5 32, 24 29.5 C19.5 26, 15.5 19.5, 14 14 Z"
-            fill="var(--accent)"
-            fillOpacity="0.42"
-          />
-        </svg>
-      </div>
+      {/* Estela líquida tipo metaball pegada a la base de la flecha */}
+      <svg
+        style={{
+          position: 'fixed',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+        }}
+      >
+        <defs>
+          <filter
+            id="slime-cursor-goo"
+            filterUnits="userSpaceOnUse"
+            x="0"
+            y="0"
+            width="100%"
+            height="100%"
+          >
+            <feGaussianBlur in="SourceGraphic" stdDeviation="4.2" result="blur" />
+            <feColorMatrix
+              in="blur"
+              mode="matrix"
+              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -9"
+              result="goo"
+            />
+          </filter>
+        </defs>
+
+        <g filter="url(#slime-cursor-goo)" opacity="0.72">
+          {BLOB_SPECS.map((spec, idx) => (
+            <circle
+              key={idx}
+              ref={(el) => {
+                blobRefs.current[idx] = el;
+              }}
+              cx="-100"
+              cy="-100"
+              r={spec.baseR}
+              fill="var(--accent)"
+            />
+          ))}
+        </g>
+      </svg>
 
       {/* Cabeza del cursor Slime en forma de flecha redondeada */}
       <div
@@ -134,22 +191,6 @@ export default function SlimeCursor({ enabled = true }) {
           className="slime-cursor-svg"
         >
           <path
-            d="M3.5 3.5 L25.5 11.2 Q16.2 13.8 14.8 14.8 Q13.8 16.2 11.2 25.5 Z"
+            d="M3.8 3.8 Q15.5 7.4 25.2 11.4 Q16.6 14.0 15.0 15.0 Q14.0 16.6 11.4 25.2 Q7.4 15.5 3.8 3.8 Z"
             fill="var(--accent)"
-            stroke="rgba(255, 255, 255, 0.92)"
-            strokeWidth="2.3"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-          {/* Brillo húmedo superior tipo gelatina */}
-          <path
-            d="M7.2 6.8 L17.6 10.6"
-            stroke="rgba(255, 255, 255, 0.58)"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-    </div>
-  );
-}
+            stroke="rgba(255, 255, 255,
