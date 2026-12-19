@@ -20,6 +20,30 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function cleanEnvToken(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^["'`“”]+|["'`“”]+$/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .trim();
+}
+
+function normalizeProviderUrl(rawUrl) {
+  let url = cleanEnvToken(rawUrl);
+  if (!url) return '';
+
+  if (url.includes('api.groq.com') && /\/openai\/v1\/?$/i.test(url)) {
+    url = `${url.replace(/\/+$/, '')}/chat/completions`;
+  } else if (
+    url.includes('generativelanguage.googleapis.com') &&
+    /\/v1beta(?:\/openai)?\/?$/i.test(url)
+  ) {
+    url = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+  }
+
+  return url;
+}
+
 function parseRetryAfterMs(headerValue) {
   if (!headerValue) return 1000;
   const seconds = Number(headerValue);
@@ -44,16 +68,8 @@ export function normalizeForMatch(value) {
     .trim();
 }
 
-function cleanEnvToken(value) {
-  return String(value || '')
-    .trim()
-    .replace(/^["'`“”]+|["'`“”]+$/g, '')
-    .replace(/[\u2010-\u2015\u2212]/g, '-')
-    .trim();
-}
-
 function getProviderConfig(prefix) {
-  const url = cleanEnvToken(process.env[`${prefix}_API_URL`]);
+  const url = normalizeProviderUrl(process.env[`${prefix}_API_URL`]);
   const apiKey = cleanEnvToken(process.env[`${prefix}_API_KEY`]);
   const model = cleanEnvToken(process.env[`${prefix}_MODEL`]);
 
@@ -61,6 +77,28 @@ function getProviderConfig(prefix) {
   if (!url.startsWith('https://')) return null;
 
   return { name: prefix, url, apiKey, model };
+}
+
+function getFallbackModelsForProvider(provider) {
+  const candidates = [provider.model];
+
+  if (provider.url.includes('api.groq.com')) {
+    candidates.push(
+      'openai/gpt-oss-120b',
+      'llama-3.1-8b-instant',
+      'openai/gpt-oss-20b',
+      'meta-llama/llama-4-scout-17b-16e-instruct'
+    );
+  } else if (provider.url.includes('generativelanguage.googleapis.com')) {
+    candidates.push(
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-3-flash-preview',
+      'gemini-2.0-flash'
+    );
+  }
+
+  return [...new Set(candidates.filter(Boolean))];
 }
 
 export function getConfiguredProviders() {
@@ -92,9 +130,8 @@ function extractProviderErrorReason(bodyText) {
       return sanitizeText(msg, 120);
     }
   } catch {
-    if (bodyText.includes('<html') || bodyText.includes('Not Found')) {
-      return 'Ruta URL no encontrada (debe acabar en /chat/completions)';
-    }
+    const plain = sanitizeText(bodyText.replace(/<[^>]+>/g, ' '), 110);
+    if (plain) return plain;
   }
   return '';
 }
@@ -143,6 +180,7 @@ function extractJsonObject(rawText, providerName) {
 
 async function sendCompletionRequest({
   provider,
+  modelName,
   systemPrompt,
   userData,
   temperature,
@@ -151,7 +189,7 @@ async function sendCompletionRequest({
   timeoutMs,
 }) {
   const payload = {
-    model: provider.model,
+    model: modelName,
     temperature,
     max_tokens: maxTokens,
     messages: [
@@ -167,7 +205,7 @@ async function sendCompletionRequest({
     payload.response_format = { type: 'json_object' };
   }
 
-  if (provider.url.includes('groq.com') && provider.model.includes('gpt-oss')) {
+  if (provider.url.includes('groq.com') && modelName.includes('gpt-oss')) {
     payload.reasoning_effort = 'low';
   }
 
@@ -222,46 +260,62 @@ export async function callAiJson({
   let lastError = null;
 
   for (const provider of providers) {
-    let useJsonMode = true;
+    const modelsToTry = getFallbackModelsForProvider(provider);
 
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const remainingMs = deadline - Date.now();
-      if (remainingMs < 1500) break;
+    for (const modelName of modelsToTry) {
+      if (deadline - Date.now() < 1500) break;
+      let useJsonMode = true;
+      let switchModel = false;
 
-      try {
-        const result = await sendCompletionRequest({
-          provider,
-          systemPrompt,
-          userData,
-          temperature,
-          maxTokens,
-          useJsonMode,
-          timeoutMs: remainingMs,
-        });
-        return { data: result, provider: provider.name };
-      } catch (err) {
-        lastError = err;
-        const reason = extractProviderErrorReason(err.body);
-        attemptsLog.push(
-          reason ? `${provider.name}:${err.message} [${reason}]` : `${provider.name}:${err.message}`
-        );
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const remainingMs = deadline - Date.now();
+        if (remainingMs < 1500) break;
 
-        if (err.status === 400 && useJsonMode) {
-          useJsonMode = false;
-          continue;
-        }
+        try {
+          const result = await sendCompletionRequest({
+            provider,
+            modelName,
+            systemPrompt,
+            userData,
+            temperature,
+            maxTokens,
+            useJsonMode,
+            timeoutMs: remainingMs,
+          });
+          return { data: result, provider: provider.name };
+        } catch (err) {
+          lastError = err;
+          const reason = extractProviderErrorReason(err.body);
+          attemptsLog.push(
+            reason
+              ? `${provider.name}(${modelName}):${err.message} [${reason}]`
+              : `${provider.name}(${modelName}):${err.message}`
+          );
 
-        if (err.status === 429 || err.status === 503) {
-          const waitMs = Math.min(err.retryAfterMs || 900, 1500);
-          if (attempt === 0 && deadline - Date.now() > waitMs + 2000) {
-            await sleep(waitMs);
+          if (err.status === 400 && useJsonMode) {
+            useJsonMode = false;
             continue;
           }
+
+          if (err.status === 404) {
+            switchModel = true;
+            break;
+          }
+
+          if (err.status === 429 || err.status === 503) {
+            const waitMs = Math.min(err.retryAfterMs || 900, 1500);
+            if (attempt === 0 && deadline - Date.now() > waitMs + 2000) {
+              await sleep(waitMs);
+              continue;
+            }
+            break;
+          }
+
           break;
         }
-
-        break;
       }
+
+      if (!switchModel) break;
     }
   }
 
