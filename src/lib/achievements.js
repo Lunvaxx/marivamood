@@ -1,4 +1,5 @@
 const SLIME_TAPS_KEY = 'marivamood_slime_taps_v1';
+const ACCESSORY_KEY_PREFIX = 'marivamood_slime_acc_';
 
 export function getSlimeTaps() {
   try {
@@ -19,6 +20,36 @@ export function incrementSlimeTaps() {
   return next;
 }
 
+export function getStoredAccessory(roomId = 'default') {
+  try {
+    return localStorage.getItem(`${ACCESSORY_KEY_PREFIX}${roomId || 'default'}`) || 'none';
+  } catch {
+    return 'none';
+  }
+}
+
+export function setStoredAccessory(roomId = 'default', accessoryId = 'none') {
+  try {
+    localStorage.setItem(`${ACCESSORY_KEY_PREFIX}${roomId || 'default'}`, accessoryId || 'none');
+  } catch {
+    // Ignoramos si el almacenamiento está restringido
+  }
+}
+
+export const SLIME_ACCESSORIES = {
+  bow: { id: 'bow', label: 'Lazo clásico del Slime' },
+  sprout: { id: 'sprout', label: 'Brote mágico' },
+  glasses: { id: 'glasses', label: 'Gafas de lectura' },
+  '3d_glasses': { id: '3d_glasses', label: 'Gafas de cine 3D' },
+  headphones: { id: 'headphones', label: 'Auriculares cozy' },
+  beret: { id: 'beret', label: 'Boina de exploradora' },
+  sleep_cap: { id: 'sleep_cap', label: 'Gorro de dormir con luna' },
+  cat_ears: { id: 'cat_ears', label: 'Orejas de gatito' },
+  halo: { id: 'halo', label: 'Halo estelar' },
+  crown: { id: 'crown', label: 'Corona dorada del Slime' },
+  celestial_crown: { id: 'celestial_crown', label: 'Corona celestial animada' },
+};
+
 export const ACHIEVEMENT_CATEGORIES = [
   { id: 'collection', label: 'COLECCIÓN Y SALA' },
   { id: 'completed', label: 'COMPLETADAS' },
@@ -26,6 +57,7 @@ export const ACHIEVEMENT_CATEGORIES = [
   { id: 'series', label: 'SERIES Y ANIME' },
   { id: 'plans', label: 'PLANES Y EXPERIENCIAS' },
   { id: 'hours', label: 'TIEMPO COMPARTIDO' },
+  { id: 'reviews', label: 'RESEÑAS VERIFICADAS' },
   { id: 'slime', label: 'VÍNCULO CON EL SLIME' },
 ];
 
@@ -39,6 +71,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 1,
     metric: 'totalItems',
     reward: 'Lazo clásico del Slime',
+    accessoryId: 'bow',
   },
   {
     id: 'col_15',
@@ -57,6 +90,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 50,
     metric: 'totalItems',
     reward: 'Gafas de lectura',
+    accessoryId: 'glasses',
   },
   {
     id: 'col_120',
@@ -85,7 +119,8 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Completa tu primera ficha',
     target: 1,
     metric: 'totalCompleted',
-    reward: 'Pin de bienvenida',
+    reward: 'Brote mágico',
+    accessoryId: 'sprout',
   },
   {
     id: 'done_10',
@@ -113,6 +148,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 100,
     metric: 'totalCompleted',
     reward: 'Corona dorada del Slime',
+    accessoryId: 'crown',
   },
   {
     id: 'done_250',
@@ -122,6 +158,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 250,
     metric: 'totalCompleted',
     reward: 'Corona celestial animada',
+    accessoryId: 'celestial_crown',
   },
 
   // 3. Maratón de cine (5)
@@ -142,6 +179,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 10,
     metric: 'moviesDone',
     reward: 'Gafas de cine 3D',
+    accessoryId: '3d_glasses',
   },
   {
     id: 'mov_30',
@@ -189,6 +227,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 5,
     metric: 'seriesDone',
     reward: 'Auriculares cozy',
+    accessoryId: 'headphones',
   },
   {
     id: 'ser_15',
@@ -198,6 +237,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 15,
     metric: 'seriesDone',
     reward: 'Gorro de dormir con luna',
+    accessoryId: 'sleep_cap',
   },
   {
     id: 'ser_35',
@@ -236,6 +276,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 10,
     metric: 'plansDone',
     reward: 'Boina de exploradora',
+    accessoryId: 'beret',
   },
   {
     id: 'plan_25',
@@ -312,7 +353,55 @@ export const ACHIEVEMENTS_CATALOG = [
     reward: 'Constelación personal',
   },
 
-  // 7. Vínculo con el Slime (5)
+  // 7. Reseñas verificadas (5)
+  {
+    id: 'rev_1',
+    category: 'reviews',
+    title: 'Primera crítica',
+    desc: 'Escribe 1 reseña verificada (mín. 10 palabras)',
+    target: 1,
+    metric: 'reviewsCount',
+    reward: 'Pluma de crítica',
+  },
+  {
+    id: 'rev_5',
+    category: 'reviews',
+    title: 'Voz de la sala',
+    desc: 'Escribe 5 reseñas verificadas',
+    target: 5,
+    metric: 'reviewsCount',
+    reward: 'Halo estelar',
+    accessoryId: 'halo',
+  },
+  {
+    id: 'rev_15',
+    category: 'reviews',
+    title: 'Analista detallada',
+    desc: 'Escribe 15 reseñas verificadas',
+    target: 15,
+    metric: 'reviewsCount',
+    reward: 'Monóculo de cine',
+  },
+  {
+    id: 'rev_40',
+    category: 'reviews',
+    title: 'Cronista oficial',
+    desc: 'Escribe 40 reseñas verificadas',
+    target: 40,
+    metric: 'reviewsCount',
+    reward: 'Tintero de cristal',
+  },
+  {
+    id: 'rev_100',
+    category: 'reviews',
+    title: 'Pluma legendaria',
+    desc: 'Escribe 100 reseñas verificadas',
+    target: 100,
+    metric: 'reviewsCount',
+    reward: 'Laurel de crítica',
+  },
+
+  // 8. Vínculo con el Slime (5)
   {
     id: 'slime_5',
     category: 'slime',
@@ -339,6 +428,7 @@ export const ACHIEVEMENTS_CATALOG = [
     target: 200,
     metric: 'slimeTaps',
     reward: 'Orejas de gatito',
+    accessoryId: 'cat_ears',
   },
   {
     id: 'slime_500',

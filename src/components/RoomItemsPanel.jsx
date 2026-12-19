@@ -1,151 +1,346 @@
-import { useState } from 'react';
-import { apiFetch } from '../lib/api.js';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CATEGORIES, getCategoryLabel } from '../lib/categories.js';
 import {
-  CATEGORIES,
-  STATUS_OPTIONS,
-  getCategoryLabel,
-  getSafeHref,
-  getStatusLabel,
-  isSafeHttpUrl,
-} from '../lib/categories.js';
+  analyzeReviewText,
+  MIN_REVIEW_WORDS,
+  validateVerifiedReview,
+} from '../lib/reviews.js';
 import { supabase } from '../lib/supabase.js';
 
-const CATEGORY_TABS = [
-  { id: 'all', label: 'Todo' },
-  { id: 'movie', label: 'Películas' },
-  { id: 'series', label: 'Series' },
-  { id: 'plan', label: 'Planes' },
-  { id: 'other', label: 'Más' },
+const STATUS_OPTIONS = [
+  { id: 'pending', label: 'Pendiente' },
+  { id: 'in_progress', label: 'En curso' },
+  { id: 'completed', label: 'Completada' },
 ];
 
 export default function RoomItemsPanel({
   activeRoom,
   items,
+  reviews = [],
+  currentUserId = '',
   loading,
   errorText,
   onRefreshItems,
   onItemAdded,
   onItemUpdated,
   onItemRemoved,
+  onReviewSaved,
   onMoodChange,
 }) {
-  const [tab, setTab] = useState('list');
-  const [categoryTab, setCategoryTab] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [selectedListId, setSelectedListId] = useState('all');
+
+  // Formulario de nueva ficha manual
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualCategory, setManualCategory] = useState('movie');
+  const [manualMinutes, setManualMinutes] = useState('');
+  const [manualSynopsis, setManualSynopsis] = useState('');
+  const [savingManual, setSavingManual] = useState(false);
+
+  // Listas propias de la sala
+  const [roomLists, setRoomLists] = useState([]);
+  const [listLinks, setListLinks] = useState([]);
+  const [showNewListForm, setShowNewListForm] = useState(false);
+  const [newListName, setNewListName] = useState('');
+  const [newListDesc, setNewListDesc] = useState('');
+  const [savingList, setSavingList] = useState(false);
+  const [openListPickerItemId, setOpenListPickerItemId] = useState('');
+  const [togglingLinkKey, setTogglingLinkKey] = useState('');
+
+  // Reseñas verificadas por ficha
+  const [openReviewItemId, setOpenReviewItemId] = useState('');
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [savingReview, setSavingReview] = useState(false);
+
   const [busyId, setBusyId] = useState('');
-  const [confirmDeleteId, setConfirmDeleteId] = useState('');
   const [feedback, setFeedback] = useState(null);
 
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState('movie');
-  const [year, setYear] = useState('');
-  const [duration, setDuration] = useState('');
-  const [synopsis, setSynopsis] = useState('');
-  const [primaryLink, setPrimaryLink] = useState('');
-  const [tagsInput, setTagsInput] = useState('');
-  const [shareToCatalog, setShareToCatalog] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const roomId = activeRoom?.id || '';
 
-  const visibleItems = items.filter((item) => {
-    const matchStatus = statusFilter === 'all' || item.status === statusFilter;
-    if (!matchStatus) return false;
-
-    if (categoryTab === 'all') return true;
-    if (categoryTab === 'other') {
-      return item.category !== 'movie' && item.category !== 'series' && item.category !== 'plan';
+  const loadRoomLists = useCallback(async () => {
+    if (!supabase || !roomId) {
+      setRoomLists([]);
+      setListLinks([]);
+      return;
     }
-    return item.category === categoryTab;
-  });
 
-  async function handleCreateManual(event) {
+    const [{ data: listsData }, { data: linksData }] = await Promise.all([
+      supabase
+        .from('lists')
+        .select('id, room_id, name, description, is_default, created_at')
+        .eq('room_id', roomId)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('list_items')
+        .select('id, room_id, list_id, room_item_id')
+        .eq('room_id', roomId),
+    ]);
+
+    setRoomLists(listsData || []);
+    setListLinks(linksData || []);
+  }, [roomId]);
+
+  useEffect(() => {
+    setSelectedListId('all');
+    setOpenReviewItemId('');
+    setOpenListPickerItemId('');
+    loadRoomLists();
+  }, [roomId, loadRoomLists]);
+
+  const reviewsByItem = useMemo(() => {
+    const map = new Map();
+    for (const rev of reviews) {
+      const arr = map.get(rev.room_item_id) || [];
+      arr.push(rev);
+      map.set(rev.room_item_id, arr);
+    }
+    return map;
+  }, [reviews]);
+
+  const filteredItems = useMemo(() => {
+    const allowedItemIds =
+      selectedListId === 'all'
+        ? null
+        : new Set(
+            listLinks
+              .filter((link) => link.list_id === selectedListId)
+              .map((link) => link.room_item_id)
+          );
+
+    return items.filter((item) => {
+      if (allowedItemIds && !allowedItemIds.has(item.id)) return false;
+      if (statusFilter !== 'all' && item.status !== statusFilter) return false;
+      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      return true;
+    });
+  }, [items, listLinks, selectedListId, statusFilter, categoryFilter]);
+
+  const reviewAnalysis = useMemo(
+    () => analyzeReviewText(reviewComment),
+    [reviewComment]
+  );
+
+  async function handleCreateManualItem(event) {
     event.preventDefault();
-    if (!activeRoom) return;
+    if (!supabase || !activeRoom || !manualTitle.trim()) return;
 
-    const cleanTitle = title.trim();
-    const cleanLink = primaryLink.trim();
-
-    if (!cleanTitle) {
-      setFeedback({ type: 'error', text: 'El título es obligatorio.' });
-      return;
-    }
-    if (cleanLink && !isSafeHttpUrl(cleanLink)) {
-      setFeedback({
-        type: 'error',
-        text: 'El enlace debe empezar por https:// o http://.',
-      });
-      return;
-    }
-
-    setSaving(true);
+    setSavingManual(true);
     setFeedback(null);
 
-    const parsedTags = activeRoom.is_pro
-      ? tagsInput
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean)
-          .slice(0, 8)
-      : [];
+    try {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      const payload = {
+        room_id: activeRoom.id,
+        category: manualCategory,
+        title: manualTitle.trim(),
+        duration_minutes: manualMinutes ? Math.max(1, Number(manualMinutes)) : null,
+        synopsis: manualSynopsis.trim() || null,
+        status: 'pending',
+        added_by: user?.id || null,
+      };
+
+      const { data, error } = await supabase
+        .from('room_items')
+        .insert(payload)
+        .select(
+          'id, room_id, catalog_id, category, title, year, duration_minutes, synopsis, custom_tags, primary_link, status, created_at, added_by'
+        )
+        .single();
+
+      if (error) throw error;
+
+      setManualTitle('');
+      setManualMinutes('');
+      setManualSynopsis('');
+      setShowManualForm(false);
+      if (onItemAdded) onItemAdded(data);
+      if (onMoodChange) onMoodChange('excited');
+      setFeedback({ type: 'ok', text: `«${data.title}» añadida a la sala.` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo guardar la ficha.' });
+    } finally {
+      setSavingManual(false);
+    }
+  }
+
+  async function handleCreateList(event) {
+    event.preventDefault();
+    if (!supabase || !roomId || !newListName.trim()) return;
+
+    setSavingList(true);
+    setFeedback(null);
 
     try {
-      const res = await apiFetch('/api/items', {
-        method: 'POST',
-        body: {
-          room_id: activeRoom.id,
-          category,
-          title: cleanTitle,
-          year: year.trim() ? Number(year) : null,
-          duration_minutes: duration.trim() ? Number(duration) : null,
-          synopsis: synopsis.trim() || null,
-          primary_link: cleanLink || null,
-          tags: parsedTags,
-          share_to_catalog: shareToCatalog,
-        },
-      });
+      const { data, error } = await supabase
+        .from('lists')
+        .insert({
+          room_id: roomId,
+          name: newListName.trim().slice(0, 48),
+          description: newListDesc.trim().slice(0, 140) || null,
+          created_by: currentUserId || null,
+        })
+        .select('id, room_id, name, description, is_default, created_at')
+        .single();
 
-      if (res.item && onItemAdded) onItemAdded(res.item);
-      setTitle('');
-      setYear('');
-      setDuration('');
-      setSynopsis('');
-      setPrimaryLink('');
-      setTagsInput('');
-      setShareToCatalog(false);
-      setTab('list');
+      if (error) throw error;
+
+      setRoomLists((prev) => [...prev, data]);
+      setSelectedListId(data.id);
+      setNewListName('');
+      setNewListDesc('');
+      setShowNewListForm(false);
+      if (onMoodChange) onMoodChange('excited');
+      setFeedback({ type: 'ok', text: `Lista «${data.name}» creada.` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo crear la lista.' });
+    } finally {
+      setSavingList(false);
+    }
+  }
+
+  async function handleDeleteSelectedList() {
+    if (!supabase || selectedListId === 'all') return;
+    const target = roomLists.find((l) => l.id === selectedListId);
+    if (!target) return;
+
+    try {
+      const { error } = await supabase.from('lists').delete().eq('id', target.id);
+      if (error) throw error;
+      setRoomLists((prev) => prev.filter((l) => l.id !== target.id));
+      setListLinks((prev) => prev.filter((lk) => lk.list_id !== target.id));
+      setSelectedListId('all');
+      setFeedback({ type: 'ok', text: `Lista «${target.name}» eliminada.` });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo borrar la lista.' });
+    }
+  }
+
+  async function handleToggleItemInList(item, listId) {
+    if (!supabase || !roomId) return;
+    const key = `${item.id}_${listId}`;
+    setTogglingLinkKey(key);
+
+    try {
+      const existing = listLinks.find(
+        (lk) => lk.room_item_id === item.id && lk.list_id === listId
+      );
+
+      if (existing) {
+        const { error } = await supabase.from('list_items').delete().eq('id', existing.id);
+        if (error) throw error;
+        setListLinks((prev) => prev.filter((lk) => lk.id !== existing.id));
+      } else {
+        const { data, error } = await supabase
+          .from('list_items')
+          .insert({
+            room_id: roomId,
+            list_id: listId,
+            room_item_id: item.id,
+            title: item.title,
+            category: item.category,
+            position: 0,
+          })
+          .select('id, room_id, list_id, room_item_id')
+          .single();
+
+        if (error) throw error;
+        setListLinks((prev) => [...prev, data]);
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo actualizar la ficha en la lista.',
+      });
+    } finally {
+      setTogglingLinkKey('');
+    }
+  }
+
+  function handleOpenReviewDrawer(itemId) {
+    if (openReviewItemId === itemId) {
+      setOpenReviewItemId('');
+      return;
+    }
+
+    const itemReviews = reviewsByItem.get(itemId) || [];
+    const mine = itemReviews.find((r) => r.user_id === currentUserId);
+    setReviewRating(mine ? Number(mine.rating) : 5);
+    setReviewComment(mine ? mine.comment : '');
+    setOpenReviewItemId(itemId);
+    setOpenListPickerItemId('');
+  }
+
+  async function handleSaveReview(event, item) {
+    event.preventDefault();
+    if (!supabase || !roomId || !currentUserId) return;
+
+    const check = validateVerifiedReview({
+      rating: reviewRating,
+      comment: reviewComment,
+    });
+    if (!check.ok) {
+      setFeedback({ type: 'error', text: check.error });
+      return;
+    }
+
+    setSavingReview(true);
+    setFeedback(null);
+
+    try {
+      const { data, error } = await supabase
+        .from('reviews')
+        .upsert(
+          {
+            room_id: roomId,
+            room_item_id: item.id,
+            user_id: currentUserId,
+            rating: check.rating,
+            comment: check.comment,
+          },
+          { onConflict: 'room_item_id,user_id' }
+        )
+        .select('id, room_id, room_item_id, user_id, rating, comment, created_at, updated_at')
+        .single();
+
+      if (error) throw error;
+
+      if (onReviewSaved) onReviewSaved(data);
+      if (onMoodChange) onMoodChange('excited');
       setFeedback({
         type: 'ok',
-        text: `«${res.item?.title || cleanTitle}» guardada en la sala.`,
+        text: `Reseña verificada guardada para «${item.title}».`,
       });
-      if (onMoodChange) onMoodChange('excited');
-    } catch (error) {
-      let text = `${error.message}${error.code ? ` (${error.code})` : ''}`;
-      if (error.code === 'PRO_REQUIRED') {
-        text = `La categoría «${getCategoryLabel(category)}» requiere una sala Pro.`;
-      }
-      setFeedback({ type: 'error', text });
-      if (onMoodChange) onMoodChange('sleepy');
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo guardar la reseña verificada.',
+      });
     } finally {
-      setSaving(false);
+      setSavingReview(false);
     }
   }
 
   async function handleStatusChange(item, nextStatus) {
-    if (!supabase || !activeRoom || item.status === nextStatus) return;
-
+    if (!supabase || item.status === nextStatus) return;
     setBusyId(item.id);
     setFeedback(null);
 
     try {
-      const patch = {
+      const updates = {
         status: nextStatus,
         completed_at: nextStatus === 'completed' ? new Date().toISOString() : null,
       };
 
       const { data, error } = await supabase
         .from('room_items')
-        .update(patch)
+        .update(updates)
         .eq('id', item.id)
-        .eq('room_id', activeRoom.id)
         .select(
           'id, room_id, catalog_id, category, title, year, duration_minutes, synopsis, custom_tags, primary_link, status, created_at, added_by'
         )
@@ -153,46 +348,29 @@ export default function RoomItemsPanel({
 
       if (error) throw error;
       if (onItemUpdated) onItemUpdated(data);
-      if (onMoodChange) onMoodChange(nextStatus === 'completed' ? 'excited' : 'calm');
-    } catch (error) {
-      setFeedback({
-        type: 'error',
-        text: error?.message || 'No se pudo actualizar el estado.',
-      });
+      if (nextStatus === 'completed' && onMoodChange) onMoodChange('excited');
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo actualizar el estado.' });
     } finally {
       setBusyId('');
     }
   }
 
-  async function handleSoftDelete(item) {
-    if (!supabase || !activeRoom) return;
-
+  async function handleRemoveItem(item) {
+    if (!supabase) return;
     setBusyId(item.id);
     setFeedback(null);
 
     try {
       const { error } = await supabase
         .from('room_items')
-        .update({
-          is_deleted: true,
-          deleted_at: new Date().toISOString(),
-        })
-        .eq('id', item.id)
-        .eq('room_id', activeRoom.id);
+        .update({ is_deleted: true, deleted_at: new Date().toISOString() })
+        .eq('id', item.id);
 
       if (error) throw error;
-
-      setConfirmDeleteId('');
       if (onItemRemoved) onItemRemoved(item.id);
-      setFeedback({
-        type: 'ok',
-        text: `«${item.title}» se quitó de la lista.`,
-      });
-    } catch (error) {
-      setFeedback({
-        type: 'error',
-        text: error?.message || 'No se pudo quitar la ficha.',
-      });
+    } catch (err) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo quitar la ficha.' });
     } finally {
       setBusyId('');
     }
@@ -203,55 +381,42 @@ export default function RoomItemsPanel({
       <div className="panel-header-row">
         <div>
           <h2 className="panel-title">
-            Fichas de la sala {activeRoom ? `(${items.length})` : ''}
+            Colección de la sala ({filteredItems.length}/{items.length})
           </h2>
           <p className="panel-subtitle">
-            {activeRoom
-              ? `Separa entre películas, series y planes de «${activeRoom.name}» o añade fichas a mano.`
-              : 'Selecciona o crea una sala para ver sus fichas.'}
+            Organiza en listas temáticas, marca progreso y escribe reseñas verificadas.
           </p>
         </div>
 
-        {activeRoom && (
+        <div className="hero-actions">
+          {activeRoom && (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setShowNewListForm((v) => !v)}
+              >
+                {showNewListForm ? 'Cerrar lista' : '+ Nueva lista'}
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setShowManualForm((v) => !v)}
+              >
+                {showManualForm ? 'Cerrar ficha' : '+ Añadir ficha'}
+              </button>
+            </>
+          )}
           <button
             type="button"
             className="mini-btn"
             onClick={onRefreshItems}
-            disabled={loading}
+            disabled={loading || !activeRoom}
           >
-            {loading ? '…' : 'Recargar'}
+            {loading ? 'Cargando…' : 'Refrescar'}
           </button>
-        )}
+        </div>
       </div>
-
-      {activeRoom && (
-        <div className="auth-tabs" role="tablist" aria-label="Vista de fichas">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'list'}
-            className={`auth-tab ${tab === 'list' ? 'is-active' : ''}`}
-            onClick={() => setTab('list')}
-          >
-            Lista ({items.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'add'}
-            className={`auth-tab ${tab === 'add' ? 'is-active' : ''}`}
-            onClick={() => setTab('add')}
-          >
-            + Añadir a mano
-          </button>
-        </div>
-      )}
-
-      {errorText && (
-        <div className="form-alert is-error" role="status">
-          {errorText}
-        </div>
-      )}
 
       {feedback && (
         <div className={`form-alert is-${feedback.type}`} role="status">
@@ -259,167 +424,169 @@ export default function RoomItemsPanel({
         </div>
       )}
 
-      {!activeRoom ? (
-        <div className="form-alert is-info">
-          Crea o selecciona una sala en la pestaña <strong>Cabaña</strong>.
+      {errorText && (
+        <div className="form-alert is-error" role="alert">
+          {errorText}
         </div>
-      ) : tab === 'add' ? (
-        <form className="auth-form" onSubmit={handleCreateManual} noValidate>
-          <div className="field-group">
-            <label className="field-label" htmlFor="manual-title">
-              Título
-            </label>
-            <input
-              id="manual-title"
-              type="text"
-              className="field-input"
-              placeholder="Ej. Noche de pizza y peli"
-              maxLength={160}
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              disabled={saving}
-            />
+      )}
+
+      {showNewListForm && activeRoom && (
+        <form className="auth-form custom-list-box" onSubmit={handleCreateList}>
+          <div className="rooms-forms-grid">
+            <div className="field-group">
+              <label className="field-label" htmlFor="new-list-name">
+                Nombre de la lista
+              </label>
+              <input
+                id="new-list-name"
+                type="text"
+                className="field-input"
+                placeholder="Ej. Maratón Studio Ghibli"
+                maxLength={48}
+                value={newListName}
+                onChange={(e) => setNewListName(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="new-list-desc">
+                Descripción (opcional)
+              </label>
+              <input
+                id="new-list-desc"
+                type="text"
+                className="field-input"
+                placeholder="Ej. Para ver los domingos con manta"
+                maxLength={140}
+                value={newListDesc}
+                onChange={(e) => setNewListDesc(e.target.value)}
+              />
+            </div>
           </div>
 
-          <div className="compact-fields-row">
+          <button type="submit" className="btn-primary" disabled={savingList}>
+            {savingList ? 'Creando lista…' : 'Guardar lista'}
+          </button>
+        </form>
+      )}
+
+      {showManualForm && activeRoom && (
+        <form className="auth-form custom-list-box" onSubmit={handleCreateManualItem}>
+          <div className="rooms-forms-grid">
             <div className="field-group">
-              <label className="field-label" htmlFor="manual-category">
+              <label className="field-label" htmlFor="manual-title">
+                Título
+              </label>
+              <input
+                id="manual-title"
+                type="text"
+                className="field-input"
+                placeholder="Ej. Picnic en el parque"
+                value={manualTitle}
+                onChange={(e) => setManualTitle(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="field-group">
+              <label className="field-label" htmlFor="manual-cat">
                 Categoría
               </label>
               <select
-                id="manual-category"
-                className="field-input field-select"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                disabled={saving}
+                id="manual-cat"
+                className="field-input"
+                value={manualCategory}
+                onChange={(e) => setManualCategory(e.target.value)}
               >
                 {CATEGORIES.map((cat) => (
-                  <option
-                    key={cat.id}
-                    value={cat.id}
-                    disabled={!activeRoom.is_pro && !cat.free}
-                  >
+                  <option key={cat.id} value={cat.id}>
                     {cat.label}
-                    {!cat.free ? ' (Pro)' : ''}
                   </option>
                 ))}
               </select>
             </div>
+          </div>
 
+          <div className="rooms-forms-grid">
             <div className="field-group">
-              <label className="field-label" htmlFor="manual-year">
-                Año (opc.)
+              <label className="field-label" htmlFor="manual-mins">
+                Duración estimada (minutos)
               </label>
               <input
-                id="manual-year"
+                id="manual-mins"
                 type="number"
+                min="1"
                 className="field-input"
-                placeholder="2026"
-                min={1800}
-                max={2100}
-                value={year}
-                onChange={(e) => setYear(e.target.value)}
-                disabled={saving}
+                placeholder="Ej. 120"
+                value={manualMinutes}
+                onChange={(e) => setManualMinutes(e.target.value)}
               />
             </div>
 
             <div className="field-group">
-              <label className="field-label" htmlFor="manual-duration">
-                Minutos (opc.)
+              <label className="field-label" htmlFor="manual-notes">
+                Nota o descripción corta
               </label>
               <input
-                id="manual-duration"
-                type="number"
-                className="field-input"
-                placeholder="120"
-                min={1}
-                max={10000}
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                disabled={saving}
-              />
-            </div>
-          </div>
-
-          <div className="field-group">
-            <label className="field-label" htmlFor="manual-synopsis">
-              Nota o sinopsis (opcional)
-            </label>
-            <textarea
-              id="manual-synopsis"
-              className="field-input field-textarea"
-              placeholder="De qué va o por qué os apetece…"
-              maxLength={700}
-              rows={2}
-              value={synopsis}
-              onChange={(e) => setSynopsis(e.target.value)}
-              disabled={saving}
-            />
-          </div>
-
-          <div className="field-group">
-            <label className="field-label" htmlFor="manual-link">
-              Enlace opcional (https://…)
-            </label>
-            <input
-              id="manual-link"
-              type="url"
-              className="field-input"
-              placeholder="https://…"
-              maxLength={500}
-              value={primaryLink}
-              onChange={(e) => setPrimaryLink(e.target.value)}
-              disabled={saving}
-            />
-          </div>
-
-          {activeRoom.is_pro && (
-            <div className="field-group">
-              <label className="field-label" htmlFor="manual-tags">
-                Etiquetas separadas por comas (Pro)
-              </label>
-              <input
-                id="manual-tags"
+                id="manual-notes"
                 type="text"
                 className="field-input"
-                placeholder="tranquila, corta, finde"
-                value={tagsInput}
-                onChange={(e) => setTagsInput(e.target.value)}
-                disabled={saving}
+                placeholder="Detalles para acordaros"
+                value={manualSynopsis}
+                onChange={(e) => setManualSynopsis(e.target.value)}
               />
             </div>
-          )}
-
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={shareToCatalog}
-              onChange={(e) => setShareToCatalog(e.target.checked)}
-              disabled={saving}
-            />
-            <span>Compartir también en el catálogo global comunitario</span>
-          </label>
-
-          <button type="submit" className="btn-primary" disabled={saving || !title.trim()}>
-            {saving ? 'Guardando…' : 'Guardar ficha'}
-          </button>
-        </form>
-      ) : (
-        <>
-          <div className="filter-pills">
-            {CATEGORY_TABS.map((catTab) => (
-              <button
-                key={catTab.id}
-                type="button"
-                className={`chip chip-btn ${categoryTab === catTab.id ? 'is-active' : ''}`}
-                onClick={() => setCategoryTab(catTab.id)}
-              >
-                {catTab.label}
-              </button>
-            ))}
           </div>
 
+          <button type="submit" className="btn-primary" disabled={savingManual}>
+            {savingManual ? 'Guardando…' : 'Guardar en la sala'}
+          </button>
+        </form>
+      )}
+
+      {!activeRoom ? (
+        <div className="form-alert is-info">
+          Crea o selecciona una sala en la Cabaña para gestionar vuestras fichas.
+        </div>
+      ) : (
+        <>
+          {/* Barra de Listas propias */}
+          <div className="lists-strip">
+            <span className="lists-strip-label">Listas:</span>
+            <button
+              type="button"
+              className={`chip chip-btn ${selectedListId === 'all' ? 'is-active' : ''}`}
+              onClick={() => setSelectedListId('all')}
+            >
+              Todas ({items.length})
+            </button>
+            {roomLists.map((lst) => {
+              const count = listLinks.filter((lk) => lk.list_id === lst.id).length;
+              return (
+                <button
+                  key={lst.id}
+                  type="button"
+                  className={`chip chip-btn ${selectedListId === lst.id ? 'is-active' : ''}`}
+                  onClick={() => setSelectedListId(lst.id)}
+                  title={lst.description || lst.name}
+                >
+                  {lst.name} ({count})
+                </button>
+              );
+            })}
+            {selectedListId !== 'all' && (
+              <button
+                type="button"
+                className="mini-btn is-danger"
+                onClick={handleDeleteSelectedList}
+              >
+                Borrar lista
+              </button>
+            )}
+          </div>
+
+          {/* Filtros de estado y categoría */}
           <div className="filter-pills">
             <button
               type="button"
@@ -428,119 +595,215 @@ export default function RoomItemsPanel({
             >
               Todos los estados
             </button>
-            {STATUS_OPTIONS.map((opt) => (
+            {STATUS_OPTIONS.map((st) => (
               <button
-                key={opt.id}
+                key={st.id}
                 type="button"
-                className={`chip chip-btn ${statusFilter === opt.id ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter(opt.id)}
+                className={`chip chip-btn ${statusFilter === st.id ? 'is-active' : ''}`}
+                onClick={() => setStatusFilter(st.id)}
               >
-                {opt.label}
+                {st.label}
               </button>
             ))}
+
+            <select
+              aria-label="Filtrar por categoría"
+              className="field-input inline-cat-select"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+            >
+              <option value="all">Todas las categorías</option>
+              {CATEGORIES.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
           </div>
 
-          {loading ? (
-            <p className="panel-subtitle">Cargando fichas…</p>
-          ) : visibleItems.length === 0 ? (
+          {filteredItems.length === 0 ? (
             <p className="panel-subtitle">
-              {items.length === 0
-                ? 'Esta sala aún no tiene fichas. Añade una desde el buscador o pulsa «+ Añadir a mano».'
-                : 'No hay fichas con ese filtro.'}
+              No hay fichas con este filtro. Prueba otra lista o añade una nueva desde el buscador.
             </p>
           ) : (
-            <div className="search-results items-scroll-list">
-              {visibleItems.map((item) => {
-                const safeLink = getSafeHref(item.primary_link);
-                const isBusy = busyId === item.id;
-                const tags = Array.isArray(item.custom_tags) ? item.custom_tags : [];
+            <div className="search-results">
+              {filteredItems.map((item) => {
+                const itemReviews = reviewsByItem.get(item.id) || [];
+                const avgRating = itemReviews.length
+                  ? (
+                      itemReviews.reduce((acc, r) => acc + Number(r.rating || 0), 0) /
+                      itemReviews.length
+                    ).toFixed(1)
+                  : null;
+                const itemLists = listLinks.filter((lk) => lk.room_item_id === item.id);
+                const isReviewOpen = openReviewItemId === item.id;
+                const isPickerOpen = openListPickerItemId === item.id;
 
                 return (
-                  <article key={item.id} className="search-result-item room-item-card">
+                  <article key={item.id} className="search-result-item">
                     <div className="search-result-header">
                       <div>
                         <div className="search-result-title">{item.title}</div>
                         <div className="search-result-meta">
-                          {[
-                            getCategoryLabel(item.category),
-                            item.year,
-                            item.duration_minutes ? `${item.duration_minutes} min` : null,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
+                          {getCategoryLabel(item.category)}
+                          {item.year ? ` · ${item.year}` : ''}
+                          {item.duration_minutes ? ` · ${item.duration_minutes} min` : ''}
+                          {avgRating ? ` · ★ ${avgRating} (${itemReviews.length})` : ''}
                         </div>
                       </div>
-                      <span className="status-pill">{getStatusLabel(item.status)}</span>
-                    </div>
 
-                    {item.synopsis && <p className="item-synopsis">{item.synopsis}</p>}
-
-                    {tags.length > 0 && (
-                      <div className="item-tags-row">
-                        {tags.map((tag) => (
-                          <span key={tag} className="mini-tag">
-                            #{tag}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="item-actions-row">
-                      <select
-                        className="field-input field-select mini-select"
-                        aria-label={`Estado de ${item.title}`}
-                        value={item.status}
-                        disabled={isBusy}
-                        onChange={(e) => handleStatusChange(item, e.target.value)}
-                      >
-                        {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.id} value={opt.id}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-
-                      {safeLink && (
-                        <a
-                          className="mini-btn link-as-btn"
-                          href={safeLink}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          Enlace
-                        </a>
-                      )}
-
-                      {confirmDeleteId === item.id ? (
-                        <div className="confirm-delete-row">
-                          <button
-                            type="button"
-                            className="mini-btn is-danger"
-                            disabled={isBusy}
-                            onClick={() => handleSoftDelete(item)}
-                          >
-                            {isBusy ? '…' : 'Sí, quitar'}
-                          </button>
+                      <div className="item-card-controls">
+                        {roomLists.length > 0 && (
                           <button
                             type="button"
                             className="mini-btn"
-                            disabled={isBusy}
-                            onClick={() => setConfirmDeleteId('')}
+                            onClick={() => {
+                              setOpenListPickerItemId(isPickerOpen ? '' : item.id);
+                              setOpenReviewItemId('');
+                            }}
                           >
-                            No
+                            Listas ({itemLists.length})
                           </button>
-                        </div>
-                      ) : (
+                        )}
+
                         <button
                           type="button"
-                          className="mini-btn"
-                          disabled={isBusy}
-                          onClick={() => setConfirmDeleteId(item.id)}
+                          className={`mini-btn ${isReviewOpen ? 'is-equipped-btn' : ''}`}
+                          onClick={() => handleOpenReviewDrawer(item.id)}
+                        >
+                          {itemReviews.length > 0
+                            ? `Reseñas (${itemReviews.length})`
+                            : 'Opinar'}
+                        </button>
+
+                        {STATUS_OPTIONS.map((st) => (
+                          <button
+                            key={st.id}
+                            type="button"
+                            className={`mini-btn ${item.status === st.id ? 'is-equipped-btn' : ''}`}
+                            disabled={busyId === item.id}
+                            onClick={() => handleStatusChange(item, st.id)}
+                          >
+                            {st.label}
+                          </button>
+                        ))}
+
+                        <button
+                          type="button"
+                          className="mini-btn is-danger"
+                          disabled={busyId === item.id}
+                          onClick={() => handleRemoveItem(item)}
                         >
                           Quitar
                         </button>
-                      )}
+                      </div>
                     </div>
+
+                    {item.synopsis && (
+                      <p className="search-result-synopsis">{item.synopsis}</p>
+                    )}
+
+                    {/* Selector rápido de listas para esta ficha */}
+                    {isPickerOpen && roomLists.length > 0 && (
+                      <div className="item-drawer-box">
+                        <div className="field-label">Asignar «{item.title}» a listas:</div>
+                        <div className="filter-pills">
+                          {roomLists.map((lst) => {
+                            const active = itemLists.some((lk) => lk.list_id === lst.id);
+                            const key = `${item.id}_${lst.id}`;
+                            return (
+                              <button
+                                key={lst.id}
+                                type="button"
+                                className={`chip chip-btn ${active ? 'is-active' : ''}`}
+                                disabled={togglingLinkKey === key}
+                                onClick={() => handleToggleItemInList(item, lst.id)}
+                              >
+                                {active ? `✓ ${lst.name}` : `+ ${lst.name}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Cajón de Reseñas Verificadas */}
+                    {isReviewOpen && (
+                      <div className="item-drawer-box">
+                        <div className="panel-header-row">
+                          <span className="field-label">
+                            Reseñas verificadas · {item.title}
+                          </span>
+                          <span className="search-result-meta">
+                            Mínimo {MIN_REVIEW_WORDS} palabras reales
+                          </span>
+                        </div>
+
+                        {itemReviews.length > 0 && (
+                          <div className="reviews-list">
+                            {itemReviews.map((rev) => (
+                              <div key={rev.id} className="review-entry">
+                                <div className="review-entry-head">
+                                  <strong>
+                                    {rev.user_id === currentUserId ? 'Tu reseña' : 'Miembro de sala'}
+                                  </strong>
+                                  <span className="review-stars-badge">
+                                    ★ {Number(rev.rating).toFixed(1)} · Verificada
+                                  </span>
+                                </div>
+                                <p className="review-entry-text">{rev.comment}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        <form
+                          className="auth-form"
+                          onSubmit={(e) => handleSaveReview(e, item)}
+                        >
+                          <div className="rating-stars-row">
+                            <span className="field-label">Tu nota:</span>
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                className={`mini-btn ${reviewRating >= star ? 'is-equipped-btn' : ''}`}
+                                onClick={() => setReviewRating(star)}
+                              >
+                                ★ {star}
+                              </button>
+                            ))}
+                          </div>
+
+                          <textarea
+                            className="field-input review-textarea"
+                            rows={3}
+                            placeholder="¿Qué te ha parecido? Cuenta qué te gustó o qué sensación te dejó (mínimo 10 palabras reales)..."
+                            value={reviewComment}
+                            onChange={(e) => setReviewComment(e.target.value)}
+                          />
+
+                          <div className="review-footer-row">
+                            <span
+                              className={`username-status ${
+                                reviewAnalysis.isValid ? 'is-available' : 'is-checking'
+                              }`}
+                            >
+                              {reviewAnalysis.validWordCount}/{MIN_REVIEW_WORDS} palabras ·{' '}
+                              {reviewAnalysis.reason}
+                            </span>
+
+                            <button
+                              type="submit"
+                              className="btn-primary"
+                              disabled={savingReview || !reviewAnalysis.isValid}
+                            >
+                              {savingReview ? 'Guardando…' : 'Guardar reseña verificada'}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    )}
                   </article>
                 );
               })}

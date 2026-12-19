@@ -11,7 +11,12 @@ import SlimeCursor from './components/SlimeCursor.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
 import StatsView from './components/StatsView.jsx';
 import UserMenu from './components/UserMenu.jsx';
-import { getSlimeTaps, incrementSlimeTaps } from './lib/achievements.js';
+import {
+  getSlimeTaps,
+  getStoredAccessory,
+  incrementSlimeTaps,
+  setStoredAccessory,
+} from './lib/achievements.js';
 import { applyTheme, getInitialPreferences, getPaletteById } from './lib/palettes.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 
@@ -60,6 +65,9 @@ export default function App() {
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [slimeTaps, setSlimeTaps] = useState(() => getSlimeTaps());
   const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
+  const [equippedAccessory, setEquippedAccessory] = useState(() =>
+    getStoredAccessory('default')
+  );
 
   // Vistas: 'cabin' | 'library' | 'stats' | 'settings' | 'customize' | 'achievements' | 'admin'
   const [activeView, setActiveView] = useState('cabin');
@@ -78,6 +86,7 @@ export default function App() {
   const [activeRoomId, setActiveRoomId] = useState('');
 
   const [roomItems, setRoomItems] = useState([]);
+  const [roomReviews, setRoomReviews] = useState([]);
   const [itemsLoading, setItemsLoading] = useState(false);
   const [itemsError, setItemsError] = useState('');
 
@@ -96,6 +105,16 @@ export default function App() {
   useEffect(() => {
     applyTheme(paletteId, themeMode);
   }, [paletteId, themeMode]);
+
+  useEffect(() => {
+    if (activeRoom) {
+      const nextAcc =
+        activeRoom.slime_accessory || getStoredAccessory(activeRoom.id) || 'none';
+      setEquippedAccessory(nextAcc);
+    } else {
+      setEquippedAccessory(getStoredAccessory('default'));
+    }
+  }, [activeRoom]);
 
   useEffect(() => {
     if (!supabase) {
@@ -133,6 +152,7 @@ export default function App() {
         setRooms([]);
         setActiveRoomId('');
         setRoomItems([]);
+        setRoomReviews([]);
         setRoomsError('');
         setItemsError('');
         setActiveView('cabin');
@@ -176,6 +196,7 @@ export default function App() {
           setRooms([]);
           setActiveRoomId('');
           setRoomItems([]);
+          setRoomReviews([]);
           return;
         }
 
@@ -185,7 +206,7 @@ export default function App() {
         const { data: roomRows, error: roomErr } = await supabase
           .from('rooms')
           .select(
-            'id, name, invite_code, is_pro, max_members, owner_id, theme_mode, palette_id, slime_color, created_at'
+            'id, name, invite_code, is_pro, max_members, owner_id, theme_mode, palette_id, slime_color, slime_accessory, created_at'
           )
           .in('id', roomIds)
           .order('created_at', { ascending: true });
@@ -221,6 +242,7 @@ export default function App() {
   const loadRoomItems = useCallback(async (roomId) => {
     if (!supabase || !roomId) {
       setRoomItems([]);
+      setRoomReviews([]);
       return;
     }
 
@@ -228,18 +250,26 @@ export default function App() {
     setItemsError('');
 
     try {
-      const { data, error } = await supabase
-        .from('room_items')
-        .select(
-          'id, room_id, catalog_id, category, title, year, duration_minutes, synopsis, custom_tags, primary_link, status, created_at, added_by'
-        )
-        .eq('room_id', roomId)
-        .eq('is_deleted', false)
-        .order('created_at', { ascending: false })
-        .limit(100);
+      const [itemsRes, reviewsRes] = await Promise.all([
+        supabase
+          .from('room_items')
+          .select(
+            'id, room_id, catalog_id, category, title, year, duration_minutes, synopsis, custom_tags, primary_link, status, created_at, added_by'
+          )
+          .eq('room_id', roomId)
+          .eq('is_deleted', false)
+          .order('created_at', { ascending: false })
+          .limit(150),
+        supabase
+          .from('reviews')
+          .select('id, room_id, room_item_id, user_id, rating, comment, created_at, updated_at')
+          .eq('room_id', roomId)
+          .order('updated_at', { ascending: false }),
+      ]);
 
-      if (error) throw error;
-      setRoomItems(data || []);
+      if (itemsRes.error) throw itemsRes.error;
+      setRoomItems(itemsRes.data || []);
+      setRoomReviews(reviewsRes.data || []);
     } catch (error) {
       setItemsError(error?.message || 'No se pudieron cargar las fichas de la sala.');
     } finally {
@@ -256,6 +286,7 @@ export default function App() {
   useEffect(() => {
     if (!userId || !activeRoomId || isRecovery) {
       setRoomItems([]);
+      setRoomReviews([]);
       return;
     }
     loadRoomItems(activeRoomId);
@@ -292,6 +323,31 @@ export default function App() {
 
   function handleItemRemoved(itemId) {
     setRoomItems((prev) => prev.filter((entry) => entry.id !== itemId));
+  }
+
+  function handleReviewSaved(savedReview) {
+    if (!savedReview) return;
+    setRoomReviews((prev) => [
+      savedReview,
+      ...prev.filter((entry) => entry.id !== savedReview.id),
+    ]);
+  }
+
+  async function handleEquipAccessory(nextAccessoryId) {
+    const cleanId = nextAccessoryId || 'none';
+    setEquippedAccessory(cleanId);
+    setStoredAccessory(activeRoomId || 'default', cleanId);
+    setMood('excited');
+
+    if (supabase && activeRoomId) {
+      setRooms((prev) =>
+        prev.map((r) => (r.id === activeRoomId ? { ...r, slime_accessory: cleanId } : r))
+      );
+      await supabase
+        .from('rooms')
+        .update({ slime_accessory: cleanId })
+        .eq('id', activeRoomId);
+    }
   }
 
   function handleSelectPalette(nextId) {
@@ -363,6 +419,7 @@ export default function App() {
 
   const pendingCount = roomItems.filter((i) => i.status === 'pending').length;
   const completedCount = roomItems.filter((i) => i.status === 'completed').length;
+  const myVerifiedReviewsCount = roomReviews.filter((r) => r.user_id === userId).length;
 
   return (
     <>
@@ -432,6 +489,7 @@ export default function App() {
             <SlimeMascot
               palette={activePalette}
               mood="sleepy"
+              accessory={equippedAccessory}
               message="Cuando pongas las claves, entro contigo."
               size={188}
               onInteract={handleSlimeTap}
@@ -447,6 +505,7 @@ export default function App() {
             <SlimeMascot
               palette={activePalette}
               mood="calm"
+              accessory={equippedAccessory}
               message="Un segundito."
               size={176}
               onInteract={handleSlimeTap}
@@ -467,6 +526,7 @@ export default function App() {
               <SlimeMascot
                 palette={activePalette}
                 mood={mood}
+                accessory={equippedAccessory}
                 message={currentPhrase}
                 size={184}
                 onInteract={handleSlimeTap}
@@ -508,9 +568,9 @@ export default function App() {
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={() => setActiveView('stats')}
+                    onClick={() => setActiveView('achievements')}
                   >
-                    Ver estadísticas
+                    Logros y Slime
                   </button>
                   <button type="button" className="btn-secondary" onClick={handleSlimeTap}>
                     Mimar al Slime
@@ -521,6 +581,7 @@ export default function App() {
               <SlimeMascot
                 palette={activePalette}
                 mood={mood}
+                accessory={equippedAccessory}
                 message={currentPhrase}
                 size={196}
                 onInteract={handleSlimeTap}
@@ -553,12 +614,15 @@ export default function App() {
               <RoomItemsPanel
                 activeRoom={activeRoom}
                 items={roomItems}
+                reviews={roomReviews}
+                currentUserId={userId}
                 loading={itemsLoading}
                 errorText={itemsError}
                 onRefreshItems={() => loadRoomItems(activeRoomId)}
                 onItemAdded={handleItemAdded}
                 onItemUpdated={handleItemUpdated}
                 onItemRemoved={handleItemRemoved}
+                onReviewSaved={handleReviewSaved}
                 onMoodChange={setMood}
               />
             </div>
@@ -575,7 +639,10 @@ export default function App() {
             mode={activeView}
             activeRoom={activeRoom}
             items={roomItems}
+            reviewsCount={myVerifiedReviewsCount}
             slimeTaps={slimeTaps}
+            equippedAccessory={equippedAccessory}
+            onEquipAccessory={handleEquipAccessory}
             onNavigate={setActiveView}
           />
         ) : activeView === 'admin' && profile?.role === 'admin' ? (
