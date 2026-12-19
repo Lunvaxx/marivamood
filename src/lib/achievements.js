@@ -78,7 +78,7 @@ export const SLIME_ACCESSORIES = {
   },
 };
 
-export const SLIME_SHOP_ITEMS = [
+export const SHOP_ITEMS = [
   {
     id: 'halo',
     label: 'Aureola dorada',
@@ -96,6 +96,56 @@ export const SLIME_SHOP_ITEMS = [
     label: 'Corona estelar',
     desc: 'La joya más especial de la tienda.',
     price: 95,
+  },
+];
+
+export const SLIME_SHOP_ITEMS = SHOP_ITEMS;
+
+export const COIN_RULES = [
+  {
+    id: 'daily_pet',
+    label: 'Mimo diario al Slime (1 vez al día)',
+    title: 'Mimo diario al Slime',
+    desc: 'Acaricia al Slime una vez al día',
+    coins: 10,
+    amount: 10,
+    reward: '+10 monedas',
+  },
+  {
+    id: 'add_item',
+    label: 'Añadir una ficha a la sala',
+    title: 'Añadir ficha',
+    desc: 'Guarda una película, serie o plan',
+    coins: 5,
+    amount: 5,
+    reward: '+5 monedas',
+  },
+  {
+    id: 'complete_item',
+    label: 'Completar una ficha',
+    title: 'Completar ficha',
+    desc: 'Marca una película, serie o plan como hecho',
+    coins: 15,
+    amount: 15,
+    reward: '+15 monedas',
+  },
+  {
+    id: 'write_review',
+    label: 'Escribir una reseña',
+    title: 'Escribir reseña',
+    desc: 'Puntúa y comenta una ficha de la sala',
+    coins: 10,
+    amount: 10,
+    reward: '+10 monedas',
+  },
+  {
+    id: 'unlock_achievement',
+    label: 'Desbloquear un logro',
+    title: 'Desbloquear logro',
+    desc: 'Completa hitos de la cabaña',
+    coins: 30,
+    amount: 30,
+    reward: '+30 monedas',
   },
 ];
 
