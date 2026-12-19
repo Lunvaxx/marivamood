@@ -222,11 +222,11 @@ export default function RoamingSlime({
         s.velX *= 0.84;
         s.velY *= 0.84;
 
-        const speed = Math.hypot(s.velX, s.velY);
+       const speed = Math.hypot(s.velX, s.velY);
         const extraStretch = Math.min(0.34, speed * 0.016);
         const targetStretchY = 1.28 + extraStretch;
         const targetStretchX = 1 / Math.sqrt(targetStretchY);
-        const targetTilt = Math.max(-24, Math.min(24, -s.velX * 1.1));
+        const targetTilt = Math.max(-28, Math.min(28, s.velX * 1.15));
 
         s.stretchX += (targetStretchX - s.stretchX) * 0.3;
         s.stretchY += (targetStretchY - s.stretchY) * 0.3;
