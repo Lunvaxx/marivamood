@@ -108,11 +108,11 @@ export default function AiSlimeDock({
         (typeof data === 'string' ? data : 'Aquí tienes algunas ideas para vuestra sala:');
 
       const rawSuggestions = Array.isArray(data?.suggestions)
-        ? data.suggestions
+        ? data?.suggestions
         : Array.isArray(data?.recommendations)
-          ? data.recommendations
+          ? data?.recommendations
           : Array.isArray(data?.items)
-            ? data.items
+            ? data?.items
             : [];
 
       const cleanSuggestions = rawSuggestions
@@ -204,13 +204,13 @@ export default function AiSlimeDock({
       {isOpen && (
         <section
           className="liquid-card ai-dock-window"
-          aria-label="Asistente IA del Slime"
+          aria-label="Asistente IA Slime Maestro"
         >
           <div className="ai-dock-header">
             <div className="ai-dock-header-title">
               <span className="brand-dot" />
               <div>
-                <h3 className="ai-dock-title">Oráculo Slime</h3>
+                <h3 className="ai-dock-title">Slime Maestro</h3>
                 <span className="ai-dock-subtitle">
                   {activeRoom ? `Sala: ${activeRoom.name}` : 'Sin sala seleccionada'}
                 </span>
@@ -322,7 +322,7 @@ export default function AiSlimeDock({
               className="text-input"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Pregúntale al Slime…"
+              placeholder="Pregúntale al Slime Maestro…"
               disabled={loading}
             />
             <button
@@ -341,8 +341,8 @@ export default function AiSlimeDock({
         className={`ai-slime-trigger ${isOpen ? 'is-open' : ''}`}
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
-        aria-label={isOpen ? 'Cerrar asistente IA del Slime' : 'Abrir asistente IA del Slime'}
-        title={isOpen ? 'Cerrar ventanita del Slime' : '¿Dudas? Pregúntale al Slime'}
+        aria-label={isOpen ? 'Cerrar Slime Maestro' : 'Abrir Slime Maestro'}
+        title={isOpen ? 'Cerrar ventanita' : '¿Dudas? Pregúntale al Slime Maestro'}
       >
         {!isOpen && <span className="ai-slime-tag">¿Preguntas?</span>}
         <SlimeFigure
