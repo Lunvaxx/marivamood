@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 const INTERACTIVE_SELECTOR =
   'button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="menuitem"]';
 
-const TRAIL_LIFETIME_MS = 430;
+const TRAIL_LIFETIME_MS = 380;
 
 function readAccentRgb() {
   if (typeof window === 'undefined') return '182, 138, 255';
@@ -28,6 +28,7 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
   const right = [];
   const lastIdx = points.length - 1;
   let tailHalfW = 1;
+  let headHalfW = 1;
 
   for (let i = 0; i < points.length; i += 1) {
     const p = points[i];
@@ -43,13 +44,15 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
     const ageRatio = Math.max(0, 1 - (now - p.born) / TRAIL_LIFETIME_MS);
     const posRatio = i / lastIdx;
 
-    // Forma de gota alargada: bulbo redondeado en la cola y encuentro ancho bajo la flecha
-    const envelope = (0.34 + 0.66 * Math.pow(posRatio, 0.62)) * Math.pow(ageRatio, 0.68);
-    // Ondulación de tensión superficial (engrosamientos y estrechamientos viscosos)
-    const tensionWave = 1 + 0.32 * Math.sin(posRatio * 13 - now * 0.0085 + p.phase);
+    // Forma de gota alargada: cola fina redondeada y cuello viscoso hacia la muesca trasera
+    const envelope = (0.28 + 0.72 * Math.pow(posRatio, 0.72)) * Math.pow(ageRatio, 0.65);
+    const tensionWave = p.locked
+      ? 1
+      : 1 + 0.3 * Math.sin(posRatio * 13 - now * 0.0085 + p.phase);
     const halfW = Math.max(0.25, p.baseRadius * widthScale * envelope * tensionWave);
 
     if (i === 0) tailHalfW = halfW;
+    if (i === lastIdx) headHalfW = halfW;
 
     const cx = p.x + offsetX;
     const cy = p.y + offsetY;
@@ -70,9 +73,17 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
   const lastLeft = left[left.length - 1];
   const lastRight = right[right.length - 1];
   const tip = points[lastIdx];
+  const beforeTip = points[lastIdx - 1];
+
+  // Remate delantero redondeado oculto bajo el cuerpo de la flecha
+  const fdx = tip.x - beforeTip.x;
+  const fdy = tip.y - beforeTip.y;
+  const flen = Math.hypot(fdx, fdy) || 1;
+  const frontCapX = tip.x + offsetX + (fdx / flen) * headHalfW * 1.15;
+  const frontCapY = tip.y + offsetY + (fdy / flen) * headHalfW * 1.15;
 
   ctx.lineTo(lastLeft.x, lastLeft.y);
-  ctx.quadraticCurveTo(tip.x + offsetX, tip.y + offsetY, lastRight.x, lastRight.y);
+  ctx.quadraticCurveTo(frontCapX, frontCapY, lastRight.x, lastRight.y);
 
   for (let i = right.length - 2; i >= 1; i -= 1) {
     const midX = (right[i].x + right[i - 1].x) * 0.5;
@@ -88,10 +99,10 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
   const bdx = tail.x - afterTail.x;
   const bdy = tail.y - afterTail.y;
   const blen = Math.hypot(bdx, bdy) || 1;
-  const capX = tail.x + offsetX + (bdx / blen) * tailHalfW * 1.35;
-  const capY = tail.y + offsetY + (bdy / blen) * tailHalfW * 1.35;
+  const backCapX = tail.x + offsetX + (bdx / blen) * tailHalfW * 1.35;
+  const backCapY = tail.y + offsetY + (bdy / blen) * tailHalfW * 1.35;
 
-  ctx.quadraticCurveTo(capX, capY, left[0].x, left[0].y);
+  ctx.quadraticCurveTo(backCapX, backCapY, left[0].x, left[0].y);
   ctx.closePath();
   return true;
 }
@@ -106,7 +117,8 @@ export default function SlimeCursor({ enabled = true }) {
   const canvasRef = useRef(null);
   const visibleRef = useRef(false);
   const accentRgbRef = useRef('182, 138, 255');
-  const lastAnchorRef = useRef(null);
+  const cursorPosRef = useRef({ x: -100, y: -100 });
+  const lastNotchRef = useRef(null);
   const trailRef = useRef([]);
   const rafRef = useRef(0);
 
@@ -159,6 +171,8 @@ export default function SlimeCursor({ enabled = true }) {
       const { clientX, clientY } = event;
       const now = performance.now();
 
+      cursorPosRef.current = { x: clientX, y: clientY };
+
       if (headRef.current) {
         headRef.current.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
       }
@@ -168,55 +182,46 @@ export default function SlimeCursor({ enabled = true }) {
         setVisible(true);
       }
 
-      const ax = clientX + 11;
-      const ay = clientY + 11;
-      const prev = lastAnchorRef.current;
+      // Salida situada justo en la muesca trasera de la flecha (+18, +18)
+      const nxPos = clientX + 18;
+      const nyPos = clientY + 18;
+      const prev = lastNotchRef.current;
 
       if (prev) {
-        const dx = ax - prev.x;
-        const dy = ay - prev.y;
+        const dx = nxPos - prev.x;
+        const dy = nyPos - prev.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist >= 2.2) {
-          const nx = -dy / dist;
-          const ny = dx / dist;
+        if (dist >= 2.5) {
+          const perpX = -dy / dist;
+          const perpY = dx / dist;
           const steps = Math.min(5, Math.max(1, Math.floor(dist / 8)));
 
           for (let s = 1; s <= steps; s += 1) {
             const frac = s / steps;
             const px = prev.x + dx * frac;
             const py = prev.y + dy * frac;
-            const sway = Math.sin(now * 0.014 + s * 0.8) * Math.min(16, dist * 0.38);
+            const sway = Math.sin(now * 0.014 + s * 0.8) * Math.min(14, dist * 0.34);
 
             trailRef.current.push({
               x: px,
               y: py,
-              vx: nx * sway,
-              vy: ny * sway,
+              vx: perpX * sway,
+              vy: perpY * sway,
               born: now,
-              baseRadius: Math.min(7.8, 5.2 + dist * 0.035),
+              baseRadius: Math.min(6.8, 4.6 + dist * 0.03),
               phase: now * 0.006 + s * 0.5,
               hasBubble: s === steps && dist > 16 && Math.random() < 0.35,
             });
           }
-          lastAnchorRef.current = { x: ax, y: ay };
+          lastNotchRef.current = { x: nxPos, y: nyPos };
         }
       } else {
-        trailRef.current.push({
-          x: ax,
-          y: ay,
-          vx: 0,
-          vy: 0,
-          born: now,
-          baseRadius: 5.6,
-          phase: 0,
-          hasBubble: false,
-        });
-        lastAnchorRef.current = { x: ax, y: ay };
+        lastNotchRef.current = { x: nxPos, y: nyPos };
       }
 
-      if (trailRef.current.length > 80) {
-        trailRef.current.splice(0, trailRef.current.length - 80);
+      if (trailRef.current.length > 75) {
+        trailRef.current.splice(0, trailRef.current.length - 75);
       }
 
       const targetEl = event.target instanceof Element ? event.target : null;
@@ -233,7 +238,8 @@ export default function SlimeCursor({ enabled = true }) {
 
     function handleLeave() {
       visibleRef.current = false;
-      lastAnchorRef.current = null;
+      lastNotchRef.current = null;
+      trailRef.current = [];
       setVisible(false);
       setPressed(false);
     }
@@ -249,8 +255,26 @@ export default function SlimeCursor({ enabled = true }) {
 
         const rgb = accentRgbRef.current;
         const trail = trailRef.current;
+        const cur = cursorPosRef.current;
 
-        // Filtrar caducados y aplicar viscosidad + retracción elástica hacia la punta
+        // Punto oculto bajo la flecha (13.5, 13.5) y salida en muesca trasera (17.5, 17.5)
+        const anchorPt = {
+          x: cur.x + 13.5,
+          y: cur.y + 13.5,
+          born: now,
+          baseRadius: 4.4,
+          phase: 0,
+          locked: true,
+        };
+        const notchPt = {
+          x: cur.x + 17.5,
+          y: cur.y + 17.5,
+          born: now,
+          baseRadius: 4.8,
+          phase: 0,
+          locked: true,
+        };
+
         let writeIdx = 0;
         for (let i = 0; i < trail.length; i += 1) {
           const pt = trail[i];
@@ -260,11 +284,9 @@ export default function SlimeCursor({ enabled = true }) {
             pt.vx *= 0.85;
             pt.vy *= 0.85;
 
-            if (i + 1 < trail.length) {
-              const ahead = trail[i + 1];
-              pt.x += (ahead.x - pt.x) * 0.045;
-              pt.y += (ahead.y - pt.y) * 0.045;
-            }
+            const ahead = i + 1 < trail.length ? trail[i + 1] : notchPt;
+            pt.x += (ahead.x - pt.x) * 0.05;
+            pt.y += (ahead.y - pt.y) * 0.05;
 
             trail[writeIdx] = pt;
             writeIdx += 1;
@@ -272,14 +294,15 @@ export default function SlimeCursor({ enabled = true }) {
         }
         trail.length = writeIdx;
 
-        if (trail.length >= 3) {
-          const tailPt = trail[0];
-          const headPt = trail[trail.length - 1];
+        if (trail.length >= 1) {
+          const renderPoints = [...trail, notchPt, anchorPt];
+          const tailPt = renderPoints[0];
+          const headPt = anchorPt;
           const span = Math.hypot(headPt.x - tailPt.x, headPt.y - tailPt.y);
 
-          if (span > 2) {
-            // 1. Sombra de volumen para que el gel tenga grosor sobre la pantalla
-            if (traceViscousPath(ctx, trail, now, 1.02, 2, 3)) {
+          if (span > 5) {
+            // 1. Sombra de volumen
+            if (traceViscousPath(ctx, renderPoints, now, 1.02, 2, 3)) {
               const shadowGrad = ctx.createLinearGradient(
                 tailPt.x,
                 tailPt.y,
@@ -293,8 +316,8 @@ export default function SlimeCursor({ enabled = true }) {
               ctx.fill();
             }
 
-            // 2. Cuerpo denso y viscoso de slime + borde de tensión superficial
-            if (traceViscousPath(ctx, trail, now, 1.0)) {
+            // 2. Cuerpo viscoso + borde de tensión superficial
+            if (traceViscousPath(ctx, renderPoints, now, 1.0)) {
               const bodyGrad = ctx.createLinearGradient(
                 tailPt.x,
                 tailPt.y,
@@ -321,8 +344,8 @@ export default function SlimeCursor({ enabled = true }) {
               ctx.stroke();
             }
 
-            // 3. Reflejo húmedo superior (efecto gelatina brillante)
-            if (traceViscousPath(ctx, trail, now, 0.34, -1.4, -1.4)) {
+            // 3. Reflejo húmedo superior
+            if (traceViscousPath(ctx, renderPoints, now, 0.34, -1.3, -1.3)) {
               const glossGrad = ctx.createLinearGradient(
                 tailPt.x,
                 tailPt.y,
@@ -336,14 +359,14 @@ export default function SlimeCursor({ enabled = true }) {
               ctx.fill();
             }
 
-            // 4. Microburbujas atrapadas dentro del slime
-            for (let i = 1; i < trail.length - 1; i += 1) {
+            // 4. Microburbujas atrapadas en el gel
+            for (let i = 1; i < trail.length; i += 1) {
               const pt = trail[i];
               if (!pt.hasBubble) continue;
               const life = 1 - (now - pt.born) / TRAIL_LIFETIME_MS;
               if (life <= 0.15) continue;
 
-              const r = 1.6 * life;
+              const r = 1.55 * life;
               ctx.beginPath();
               ctx.arc(pt.x - 0.8, pt.y - 0.8, r, 0, Math.PI * 2);
               ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 * life).toFixed(3)})`;
