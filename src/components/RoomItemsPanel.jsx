@@ -10,6 +10,14 @@ import {
 } from '../lib/categories.js';
 import { supabase } from '../lib/supabase.js';
 
+const CATEGORY_TABS = [
+  { id: 'all', label: 'Todo' },
+  { id: 'movie', label: 'Películas' },
+  { id: 'series', label: 'Series' },
+  { id: 'plan', label: 'Planes' },
+  { id: 'other', label: 'Más' },
+];
+
 export default function RoomItemsPanel({
   activeRoom,
   items,
@@ -21,13 +29,13 @@ export default function RoomItemsPanel({
   onItemRemoved,
   onMoodChange,
 }) {
-  const [tab, setTab] = useState('list'); // 'list' | 'add'
+  const [tab, setTab] = useState('list');
+  const [categoryTab, setCategoryTab] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [busyId, setBusyId] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
   const [feedback, setFeedback] = useState(null);
 
-  // Estado del alta manual (/api/items)
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('movie');
   const [year, setYear] = useState('');
@@ -38,8 +46,16 @@ export default function RoomItemsPanel({
   const [shareToCatalog, setShareToCatalog] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const visibleItems =
-    statusFilter === 'all' ? items : items.filter((item) => item.status === statusFilter);
+  const visibleItems = items.filter((item) => {
+    const matchStatus = statusFilter === 'all' || item.status === statusFilter;
+    if (!matchStatus) return false;
+
+    if (categoryTab === 'all') return true;
+    if (categoryTab === 'other') {
+      return item.category !== 'movie' && item.category !== 'series' && item.category !== 'plan';
+    }
+    return item.category === categoryTab;
+  });
 
   async function handleCreateManual(event) {
     event.preventDefault();
@@ -191,8 +207,8 @@ export default function RoomItemsPanel({
           </h2>
           <p className="panel-subtitle">
             {activeRoom
-              ? `Lista de «${activeRoom.name}». Cambia el estado, añade fichas manuales con /api/items o quítalas.`
-              : 'Selecciona o crea una sala arriba para ver sus fichas.'}
+              ? `Separa entre películas, series y planes de «${activeRoom.name}» o añade fichas a mano.`
+              : 'Selecciona o crea una sala para ver sus fichas.'}
           </p>
         </div>
 
@@ -245,7 +261,7 @@ export default function RoomItemsPanel({
 
       {!activeRoom ? (
         <div className="form-alert is-info">
-          En cuanto crees tu primera sala aparecerá aquí tu lista de <code>room_items</code>.
+          Crea o selecciona una sala en la pestaña <strong>Cabaña</strong>.
         </div>
       ) : tab === 'add' ? (
         <form className="auth-form" onSubmit={handleCreateManual} noValidate>
@@ -392,12 +408,25 @@ export default function RoomItemsPanel({
       ) : (
         <>
           <div className="filter-pills">
+            {CATEGORY_TABS.map((catTab) => (
+              <button
+                key={catTab.id}
+                type="button"
+                className={`chip chip-btn ${categoryTab === catTab.id ? 'is-active' : ''}`}
+                onClick={() => setCategoryTab(catTab.id)}
+              >
+                {catTab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="filter-pills">
             <button
               type="button"
               className={`chip chip-btn ${statusFilter === 'all' ? 'is-active' : ''}`}
               onClick={() => setStatusFilter('all')}
             >
-              Todas
+              Todos los estados
             </button>
             {STATUS_OPTIONS.map((opt) => (
               <button
@@ -417,7 +446,7 @@ export default function RoomItemsPanel({
             <p className="panel-subtitle">
               {items.length === 0
                 ? 'Esta sala aún no tiene fichas. Añade una desde el buscador o pulsa «+ Añadir a mano».'
-                : `No hay fichas en estado «${getStatusLabel(statusFilter)}».`}
+                : 'No hay fichas con ese filtro.'}
             </p>
           ) : (
             <div className="search-results items-scroll-list">

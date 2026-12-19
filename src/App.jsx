@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import AdminPanel from './components/AdminPanel.jsx';
 import AiProbe from './components/AiProbe.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CabinScene from './components/CabinScene.jsx';
 import RoomItemsPanel from './components/RoomItemsPanel.jsx';
 import RoomsPanel from './components/RoomsPanel.jsx';
 import SearchProbe from './components/SearchProbe.jsx';
+import SettingsView from './components/SettingsView.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
-import ThemeDock from './components/ThemeDock.jsx';
-import { apiFetch } from './lib/api.js';
+import StatsView from './components/StatsView.jsx';
+import UserMenu from './components/UserMenu.jsx';
 import { applyTheme, getInitialPreferences, getPaletteById } from './lib/palettes.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 
@@ -28,9 +30,11 @@ const SLIME_PHRASES = {
 
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
-function normalizeUsername(raw) {
-  return String(raw || '').trim().replace(/^@+/, '').toLowerCase();
-}
+const MAIN_TABS = [
+  { id: 'cabin', label: 'Cabaña' },
+  { id: 'library', label: 'Explorar y Listas' },
+  { id: 'stats', label: 'Estadísticas' },
+];
 
 function activeRoomStorageKey(userId) {
   return `marivamood_active_room_${userId}`;
@@ -43,17 +47,16 @@ export default function App() {
   const [mood, setMood] = useState('happy');
   const [phraseIdx, setPhraseIdx] = useState(0);
 
+  // Vistas: 'cabin' | 'library' | 'stats' | 'settings' | 'customize' | 'achievements' | 'admin'
+  const [activeView, setActiveView] = useState('cabin');
+
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
   const [isRecovery, setIsRecovery] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [manifestState, setManifestState] = useState({ status: 'idle', text: 'Sin comprobar' });
 
-  const [resolvedUsername, setResolvedUsername] = useState('');
-  const [claimInput, setClaimInput] = useState('');
-  const [claimCheck, setClaimCheck] = useState({ state: 'idle', text: '' });
-  const [claimSaving, setClaimSaving] = useState(false);
-  const [claimFeedback, setClaimFeedback] = useState(null);
+  const [profile, setProfile] = useState(null);
 
   const [rooms, setRooms] = useState([]);
   const [roomsLoading, setRoomsLoading] = useState(false);
@@ -71,11 +74,10 @@ export default function App() {
     [rooms, activeRoomId]
   );
   const currentPhrase = SLIME_PHRASES[themeMode][phraseIdx % SLIME_PHRASES[themeMode].length];
-  const activeUsername = resolvedUsername || session?.user?.user_metadata?.username || '';
-  const displayName = activeUsername
-    ? `@${activeUsername}`
-    : session?.user?.user_metadata?.display_name || session?.user?.email || 'Cuenta activa';
-  const shortUserId = userId ? `${userId.slice(0, 8)}…${userId.slice(-4)}` : '—';
+  const activeUsername = profile?.username || session?.user?.user_metadata?.username || '';
+  const displayName =
+    profile?.display_name ||
+    (activeUsername ? `@${activeUsername}` : session?.user?.email || 'Cuenta activa');
 
   useEffect(() => {
     applyTheme(paletteId, themeMode);
@@ -113,15 +115,13 @@ export default function App() {
         setMood('excited');
       } else if (event === 'SIGNED_OUT') {
         setIsRecovery(false);
-        setResolvedUsername('');
-        setClaimInput('');
-        setClaimCheck({ state: 'idle', text: '' });
-        setClaimFeedback(null);
+        setProfile(null);
         setRooms([]);
         setActiveRoomId('');
         setRoomItems([]);
         setRoomsError('');
         setItemsError('');
+        setActiveView('cabin');
         setMood('happy');
       }
     });
@@ -131,6 +131,17 @@ export default function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  const loadProfile = useCallback(async () => {
+    if (!supabase || !userId) return;
+    const { data } = await supabase
+      .from('profiles')
+      .select('id, username, display_name, avatar_url, role, is_pro')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (data) setProfile(data);
+  }, [userId]);
 
   const loadRooms = useCallback(
     async (preferredRoomId = '') => {
@@ -176,8 +187,8 @@ export default function App() {
 
         const storedId = localStorage.getItem(activeRoomStorageKey(userId)) || '';
         const targetId =
-          [preferredRoomId, storedId].find((candidate) =>
-            candidate && merged.some((room) => room.id === candidate)
+          [preferredRoomId, storedId].find(
+            (candidate) => candidate && merged.some((room) => room.id === candidate)
           ) ||
           merged[0]?.id ||
           '';
@@ -224,8 +235,9 @@ export default function App() {
 
   useEffect(() => {
     if (!userId || isRecovery) return;
+    loadProfile();
     loadRooms();
-  }, [userId, isRecovery, loadRooms]);
+  }, [userId, isRecovery, loadProfile, loadRooms]);
 
   useEffect(() => {
     if (!userId || !activeRoomId || isRecovery) {
@@ -234,55 +246,6 @@ export default function App() {
     }
     loadRoomItems(activeRoomId);
   }, [userId, activeRoomId, isRecovery, loadRoomItems]);
-
-  useEffect(() => {
-    if (!session || isRecovery) return undefined;
-
-    const clean = normalizeUsername(claimInput);
-    if (!clean) {
-      setClaimCheck({ state: 'idle', text: '' });
-      return undefined;
-    }
-    if (clean.length < 3) {
-      setClaimCheck({ state: 'invalid', text: 'Mínimo 3 caracteres.' });
-      return undefined;
-    }
-    if (!/^[a-z0-9][a-z0-9._]{1,18}[a-z0-9]$/.test(clean) || /[._]{2}/.test(clean)) {
-      setClaimCheck({
-        state: 'invalid',
-        text: 'Solo letras, números, punto o guion bajo sin repetir seguidos.',
-      });
-      return undefined;
-    }
-
-    let cancelled = false;
-    setClaimCheck({ state: 'checking', text: 'Comprobando…' });
-
-    const timer = setTimeout(async () => {
-      try {
-        const res = await apiFetch(
-          `/api/auth?action=check&username=${encodeURIComponent(clean)}`,
-          { auth: false }
-        );
-        if (cancelled) return;
-        setClaimCheck({
-          state: res.available ? 'available' : 'taken',
-          text: res.message || (res.available ? `@${res.username} está libre.` : 'Ya está ocupado.'),
-        });
-      } catch (error) {
-        if (cancelled) return;
-        setClaimCheck({
-          state: 'invalid',
-          text: `No se pudo comprobar disponibilidad (${error?.code || 'ERROR'}).`,
-        });
-      }
-    }, 420);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [claimInput, session, isRecovery]);
 
   function handleSelectRoom(roomId) {
     setActiveRoomId(roomId);
@@ -341,43 +304,6 @@ export default function App() {
     });
   }
 
-  async function handleClaimUsername(event) {
-    event.preventDefault();
-    const clean = normalizeUsername(claimInput);
-    if (!clean) return;
-
-    setClaimSaving(true);
-    setClaimFeedback(null);
-
-    try {
-      const res = await apiFetch('/api/auth', {
-        method: 'POST',
-        body: { action: 'claim_username', username: clean },
-      });
-
-      setResolvedUsername(res.username);
-      setClaimInput('');
-      setClaimCheck({ state: 'idle', text: '' });
-      setClaimFeedback({
-        type: 'ok',
-        text: res.message || `Tu usuario ahora es @${res.username}.`,
-      });
-      setMood('excited');
-
-      if (supabase) {
-        await supabase.auth.refreshSession().catch(() => {});
-      }
-    } catch (error) {
-      setClaimFeedback({
-        type: 'error',
-        text: error.message || 'No se pudo guardar el usuario.',
-      });
-      setMood('sleepy');
-    } finally {
-      setClaimSaving(false);
-    }
-  }
-
   async function handleSignOut() {
     if (!supabase) return;
     setSigningOut(true);
@@ -411,6 +337,9 @@ export default function App() {
     }
   }
 
+  const pendingCount = roomItems.filter((i) => i.status === 'pending').length;
+  const completedCount = roomItems.filter((i) => i.status === 'completed').length;
+
   return (
     <>
       <CabinScene />
@@ -420,28 +349,47 @@ export default function App() {
           <div className="brand-group">
             <span className="brand-dot" />
             <h1 className="brand-title">Mariva Mood</h1>
-            <span className="brand-badge">
-              {session && !isRecovery
-                ? activeRoom
-                  ? activeRoom.name
-                  : 'Sesión activa'
-                : 'Fase 5'}
-            </span>
+            {session && !isRecovery && activeRoom && (
+              <span className="brand-badge">
+                {activeRoom.name} {activeRoom.is_pro ? '· Pro' : ''}
+              </span>
+            )}
           </div>
 
+          {session && !isRecovery && (
+            <nav className="main-nav" aria-label="Secciones principales">
+              {MAIN_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`nav-pill-btn ${activeView === tab.id ? 'is-active' : ''}`}
+                  onClick={() => setActiveView(tab.id)}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </nav>
+          )}
+
           <div className="topbar-actions">
-            <button type="button" className="icon-pill-btn" onClick={handleToggleMode}>
-              {themeMode === 'night' ? 'Pasar a día' : 'Pasar a noche'}
+            <button
+              type="button"
+              className="icon-pill-btn"
+              onClick={handleToggleMode}
+              title="Cambiar entre Día y Noche"
+            >
+              {themeMode === 'night' ? 'Día' : 'Noche'}
             </button>
+
             {session && !isRecovery && (
-              <button
-                type="button"
-                className="icon-pill-btn"
-                onClick={handleSignOut}
-                disabled={signingOut}
-              >
-                {signingOut ? 'Saliendo…' : 'Cerrar sesión'}
-              </button>
+              <UserMenu
+                profile={profile}
+                email={session.user.email}
+                activeView={activeView}
+                signingOut={signingOut}
+                onNavigate={setActiveView}
+                onSignOut={handleSignOut}
+              />
             )}
           </div>
         </header>
@@ -452,16 +400,10 @@ export default function App() {
               <div className="hero-eyebrow">Faltan variables de Supabase</div>
               <h2 className="hero-heading">Conecta tu proyecto para abrir la puerta</h2>
               <p className="hero-copy">
-                Añade estas dos variables en <code>.env.local</code> y en{' '}
-                <strong>Vercel → Project Settings → Environment Variables</strong> usando la clave
-                pública <code>Publishable</code>:
+                Añade <code>VITE_SUPABASE_URL</code> y <code>VITE_SUPABASE_ANON_KEY</code> en
+                Vercel y recarga.
               </p>
-              <pre className="setup-code">
-{`VITE_SUPABASE_URL=https://jajucgibxtffjdysbylh.supabase.co
-VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
-              </pre>
             </div>
-
             <SlimeMascot
               palette={activePalette}
               mood="sleepy"
@@ -475,7 +417,7 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
             <div>
               <div className="hero-eyebrow">Comprobando acceso</div>
               <h2 className="hero-heading">Preparando la cabaña…</h2>
-              <p className="hero-copy">Estamos recuperando tu sesión guardada en este dispositivo.</p>
+              <p className="hero-copy">Recuperando tu sesión guardada en este dispositivo.</p>
             </div>
             <SlimeMascot
               palette={activePalette}
@@ -494,8 +436,8 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
               </div>
               <h2 className="hero-heading">Tu refugio para decidir sin dar vueltas</h2>
               <p className="hero-copy">
-                Entra con tu <strong>@usuario</strong> (o correo) para acceder a tus salas y
-                búsquedas conectadas con tu servidor <code>/api/*</code>.
+                Entra con tu <strong>@usuario</strong> o correo para acceder a tus salas y
+                colecciones.
               </p>
               <SlimeMascot
                 palette={activePalette}
@@ -510,35 +452,43 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
               isRecovery={isRecovery}
               onPasswordUpdated={() => setIsRecovery(false)}
               onMoodChange={setMood}
-              onUsernameResolved={setResolvedUsername}
+              onUsernameResolved={(u) =>
+                setProfile((prev) => ({ ...(prev || {}), username: u }))
+              }
             />
           </section>
-        ) : (
+        ) : activeView === 'cabin' ? (
           <>
             <section className="liquid-card hero-card">
               <div>
                 <div className="hero-eyebrow">
                   {activeRoom
                     ? `Sala activa: ${activeRoom.name} · ${activeRoom.is_pro ? 'Pro' : 'Gratis'}`
-                    : `Sesión verificada · ${activePalette.name}`}
+                    : `Cabaña · ${activePalette.name}`}
                 </div>
                 <h2 className="hero-heading">Hola, {displayName}</h2>
                 <p className="hero-copy">
                   {activeRoom
-                    ? `Tienes ${roomItems.length} ficha(s) en esta sala. Puedes buscar en Wikidata, guardar a mano y probar /api/ai.`
-                    : 'Crea tu primera sala abajo o únete con un código para empezar a guardar fichas y probar la IA.'}
+                    ? `Tenéis ${pendingCount} pendiente(s) y ${completedCount} completada(s) en «${activeRoom.name}».`
+                    : 'Crea vuestra primera sala abajo o únete con un código para empezar.'}
                 </p>
                 <div className="hero-actions">
-                  <button type="button" className="btn-primary" onClick={handleSlimeTap}>
-                    Cambiar ánimo del Slime
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => setActiveView('library')}
+                  >
+                    Ir a Explorar y Listas
                   </button>
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={handleSignOut}
-                    disabled={signingOut}
+                    onClick={() => setActiveView('stats')}
                   >
-                    {signingOut ? 'Saliendo…' : 'Cerrar sesión'}
+                    Ver estadísticas
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={handleSlimeTap}>
+                    Mimar al Slime
                   </button>
                 </div>
               </div>
@@ -565,7 +515,9 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
               onRoomJoined={handleRoomJoined}
               onMoodChange={setMood}
             />
-
+          </>
+        ) : activeView === 'library' ? (
+          <>
             <div className="bento-grid">
               <SearchProbe
                 activeRoom={activeRoom}
@@ -592,100 +544,40 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
               onItemAdded={handleItemAdded}
               onMoodChange={setMood}
             />
-
-            <section className="liquid-card panel-card">
-              <div className="panel-header-row">
-                <div>
-                  <h2 className="panel-title">Tu cuenta y @usuario</h2>
-                  <p className="panel-subtitle">
-                    Comprueba o cambia tu usuario legible y revisa el estado de{' '}
-                    <code>/api/manifest</code>.
-                  </p>
-                </div>
-
-                <div className="status-row">
-                  <span className={`status-pill ${manifestState.status === 'ok' ? 'is-ok' : ''}`}>
-                    {manifestState.text}
-                  </span>
-                  <button type="button" className="btn-secondary" onClick={handleCheckManifest}>
-                    Probar /api/manifest
-                  </button>
-                </div>
-              </div>
-
-              <div className="session-meta session-meta-row">
-                <div className="meta-item">
-                  <span className="meta-label">Usuario</span>
-                  <span className="meta-value">
-                    {activeUsername ? `@${activeUsername}` : 'Sin asignar'}
-                  </span>
-                </div>
-                <div className="meta-item">
-                  <span className="meta-label">Correo</span>
-                  <span className="meta-value">{session.user.email}</span>
-                </div>
-                <div className="meta-item">
-                  <span className="meta-label">ID</span>
-                  <span className="meta-value">{shortUserId}</span>
-                </div>
-              </div>
-
-              <form className="auth-form" onSubmit={handleClaimUsername} noValidate>
-                <div className="field-group">
-                  <label className="field-label" htmlFor="claim-username">
-                    {activeUsername ? 'Cambiar @usuario' : 'Asignar tu @usuario'}
-                  </label>
-                  <div className="search-bar">
-                    <input
-                      id="claim-username"
-                      type="text"
-                      className="field-input"
-                      placeholder="Ej. lunvaxx"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      maxLength={21}
-                      value={claimInput}
-                      onChange={(e) => setClaimInput(e.target.value)}
-                      disabled={claimSaving}
-                    />
-                    <button
-                      type="submit"
-                      className="btn-primary"
-                      disabled={
-                        claimSaving ||
-                        !claimInput.trim() ||
-                        claimCheck.state === 'taken' ||
-                        claimCheck.state === 'invalid' ||
-                        claimCheck.state === 'checking'
-                      }
-                    >
-                      {claimSaving ? 'Guardando…' : 'Guardar'}
-                    </button>
-                  </div>
-                  {claimCheck.text && (
-                    <span className={`username-status is-${claimCheck.state}`}>
-                      {claimCheck.text}
-                    </span>
-                  )}
-                </div>
-
-                {claimFeedback && (
-                  <div className={`form-alert is-${claimFeedback.type}`} role="status">
-                    {claimFeedback.text}
-                  </div>
-                )}
-              </form>
-            </section>
           </>
+        ) : activeView === 'stats' || activeView === 'achievements' ? (
+          <StatsView
+            mode={activeView}
+            activeRoom={activeRoom}
+            items={roomItems}
+            onNavigate={setActiveView}
+          />
+        ) : activeView === 'admin' && profile?.role === 'admin' ? (
+          <AdminPanel
+            currentUserId={userId}
+            onCurrentUserProChanged={(nextPro) =>
+              setProfile((prev) => ({ ...(prev || {}), is_pro: nextPro }))
+            }
+            onRoomsChanged={() => loadRooms(activeRoomId)}
+            onBackToCabin={() => setActiveView('cabin')}
+          />
+        ) : (
+          <SettingsView
+            mode={activeView === 'customize' ? 'customize' : 'settings'}
+            session={session}
+            profile={profile}
+            paletteId={paletteId}
+            themeMode={themeMode}
+            slimeMood={mood}
+            manifestState={manifestState}
+            onSelectPalette={handleSelectPalette}
+            onSelectMode={handleSelectMode}
+            onSlimeMoodChange={setMood}
+            onCheckManifest={handleCheckManifest}
+            onProfileUpdated={(updated) => setProfile(updated)}
+            onBackToCabin={() => setActiveView('cabin')}
+          />
         )}
-
-        <ThemeDock
-          activePaletteId={paletteId}
-          themeMode={themeMode}
-          onSelectPalette={handleSelectPalette}
-          onSelectMode={handleSelectMode}
-        />
       </main>
     </>
   );
