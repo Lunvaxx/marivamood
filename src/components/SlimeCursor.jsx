@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 const INTERACTIVE_SELECTOR =
   'button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="menuitem"]';
 
-const TRAIL_LIFETIME_MS = 380;
+const TRAIL_LIFETIME_MS = 430;
 
 function readAccentRgb() {
   if (typeof window === 'undefined') return '182, 138, 255';
@@ -21,12 +21,13 @@ function readAccentRgb() {
   return '182, 138, 255';
 }
 
-function buildWateryRibbon(ctx, points, now, widthScale, offsetX = 0, offsetY = 0) {
+function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0) {
   if (points.length < 3) return false;
 
   const left = [];
   const right = [];
   const lastIdx = points.length - 1;
+  let tailHalfW = 1;
 
   for (let i = 0; i < points.length; i += 1) {
     const p = points[i];
@@ -42,11 +43,13 @@ function buildWateryRibbon(ctx, points, now, widthScale, offsetX = 0, offsetY = 
     const ageRatio = Math.max(0, 1 - (now - p.born) / TRAIL_LIFETIME_MS);
     const posRatio = i / lastIdx;
 
-    // Afinado suave en la cola y encuentro limpio bajo la flecha
-    const taper = Math.sin(posRatio * Math.PI * 0.52) * Math.pow(ageRatio, 0.72);
-    // Ondulación acuosa sutil a lo largo del caminito
-    const ripple = 1 + 0.18 * Math.sin(posRatio * 11 - now * 0.011);
-    const halfW = Math.max(0.2, p.baseRadius * widthScale * taper * ripple);
+    // Forma de gota alargada: bulbo redondeado en la cola y encuentro ancho bajo la flecha
+    const envelope = (0.34 + 0.66 * Math.pow(posRatio, 0.62)) * Math.pow(ageRatio, 0.68);
+    // Ondulación de tensión superficial (engrosamientos y estrechamientos viscosos)
+    const tensionWave = 1 + 0.32 * Math.sin(posRatio * 13 - now * 0.0085 + p.phase);
+    const halfW = Math.max(0.25, p.baseRadius * widthScale * envelope * tensionWave);
+
+    if (i === 0) tailHalfW = halfW;
 
     const cx = p.x + offsetX;
     const cy = p.y + offsetY;
@@ -63,17 +66,13 @@ function buildWateryRibbon(ctx, points, now, widthScale, offsetX = 0, offsetY = 
     const midY = (left[i].y + left[i + 1].y) * 0.5;
     ctx.quadraticCurveTo(left[i].x, left[i].y, midX, midY);
   }
+
   const lastLeft = left[left.length - 1];
   const lastRight = right[right.length - 1];
   const tip = points[lastIdx];
 
   ctx.lineTo(lastLeft.x, lastLeft.y);
-  ctx.quadraticCurveTo(
-    tip.x + offsetX,
-    tip.y + offsetY,
-    lastRight.x,
-    lastRight.y
-  );
+  ctx.quadraticCurveTo(tip.x + offsetX, tip.y + offsetY, lastRight.x, lastRight.y);
 
   for (let i = right.length - 2; i >= 1; i -= 1) {
     const midX = (right[i].x + right[i - 1].x) * 0.5;
@@ -82,6 +81,17 @@ function buildWateryRibbon(ctx, points, now, widthScale, offsetX = 0, offsetY = 
   }
 
   ctx.lineTo(right[0].x, right[0].y);
+
+  // Remate redondeado en gota en la punta de la cola
+  const tail = points[0];
+  const afterTail = points[1];
+  const bdx = tail.x - afterTail.x;
+  const bdy = tail.y - afterTail.y;
+  const blen = Math.hypot(bdx, bdy) || 1;
+  const capX = tail.x + offsetX + (bdx / blen) * tailHalfW * 1.35;
+  const capY = tail.y + offsetY + (bdy / blen) * tailHalfW * 1.35;
+
+  ctx.quadraticCurveTo(capX, capY, left[0].x, left[0].y);
   ctx.closePath();
   return true;
 }
@@ -167,7 +177,7 @@ export default function SlimeCursor({ enabled = true }) {
         const dy = ay - prev.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist >= 2) {
+        if (dist >= 2.2) {
           const nx = -dy / dist;
           const ny = dx / dist;
           const steps = Math.min(5, Math.max(1, Math.floor(dist / 8)));
@@ -176,15 +186,17 @@ export default function SlimeCursor({ enabled = true }) {
             const frac = s / steps;
             const px = prev.x + dx * frac;
             const py = prev.y + dy * frac;
-            const drift = Math.sin(now * 0.015 + s * 0.7) * Math.min(14, dist * 0.35);
+            const sway = Math.sin(now * 0.014 + s * 0.8) * Math.min(16, dist * 0.38);
 
             trailRef.current.push({
               x: px,
               y: py,
-              vx: nx * drift,
-              vy: ny * drift,
+              vx: nx * sway,
+              vy: ny * sway,
               born: now,
-              baseRadius: Math.min(6.6, 4.4 + dist * 0.03),
+              baseRadius: Math.min(7.8, 5.2 + dist * 0.035),
+              phase: now * 0.006 + s * 0.5,
+              hasBubble: s === steps && dist > 16 && Math.random() < 0.35,
             });
           }
           lastAnchorRef.current = { x: ax, y: ay };
@@ -196,13 +208,15 @@ export default function SlimeCursor({ enabled = true }) {
           vx: 0,
           vy: 0,
           born: now,
-          baseRadius: 5.0,
+          baseRadius: 5.6,
+          phase: 0,
+          hasBubble: false,
         });
         lastAnchorRef.current = { x: ax, y: ay };
       }
 
-      if (trailRef.current.length > 75) {
-        trailRef.current.splice(0, trailRef.current.length - 75);
+      if (trailRef.current.length > 80) {
+        trailRef.current.splice(0, trailRef.current.length - 80);
       }
 
       const targetEl = event.target instanceof Element ? event.target : null;
@@ -236,14 +250,22 @@ export default function SlimeCursor({ enabled = true }) {
         const rgb = accentRgbRef.current;
         const trail = trailRef.current;
 
+        // Filtrar caducados y aplicar viscosidad + retracción elástica hacia la punta
         let writeIdx = 0;
         for (let i = 0; i < trail.length; i += 1) {
           const pt = trail[i];
           if (now - pt.born < TRAIL_LIFETIME_MS) {
             pt.x += pt.vx * dt;
             pt.y += pt.vy * dt;
-            pt.vx *= 0.88;
-            pt.vy *= 0.88;
+            pt.vx *= 0.85;
+            pt.vy *= 0.85;
+
+            if (i + 1 < trail.length) {
+              const ahead = trail[i + 1];
+              pt.x += (ahead.x - pt.x) * 0.045;
+              pt.y += (ahead.y - pt.y) * 0.045;
+            }
+
             trail[writeIdx] = pt;
             writeIdx += 1;
           }
@@ -256,48 +278,75 @@ export default function SlimeCursor({ enabled = true }) {
           const span = Math.hypot(headPt.x - tailPt.x, headPt.y - tailPt.y);
 
           if (span > 2) {
-            // 1. Halo acuoso exterior difuminado
-            if (buildWateryRibbon(ctx, trail, now, 1.38)) {
-              const outerGrad = ctx.createLinearGradient(
+            // 1. Sombra de volumen para que el gel tenga grosor sobre la pantalla
+            if (traceViscousPath(ctx, trail, now, 1.02, 2, 3)) {
+              const shadowGrad = ctx.createLinearGradient(
                 tailPt.x,
                 tailPt.y,
                 headPt.x,
                 headPt.y
               );
-              outerGrad.addColorStop(0, `rgba(${rgb}, 0)`);
-              outerGrad.addColorStop(0.45, `rgba(${rgb}, 0.14)`);
-              outerGrad.addColorStop(1, `rgba(${rgb}, 0.28)`);
-              ctx.fillStyle = outerGrad;
+              shadowGrad.addColorStop(0, 'rgba(8, 6, 18, 0)');
+              shadowGrad.addColorStop(0.5, 'rgba(8, 6, 18, 0.16)');
+              shadowGrad.addColorStop(1, 'rgba(8, 6, 18, 0.28)');
+              ctx.fillStyle = shadowGrad;
               ctx.fill();
             }
 
-            // 2. Cuerpo fluido principal continuo (sin puntitos)
-            if (buildWateryRibbon(ctx, trail, now, 0.92)) {
-              const mainGrad = ctx.createLinearGradient(
+            // 2. Cuerpo denso y viscoso de slime + borde de tensión superficial
+            if (traceViscousPath(ctx, trail, now, 1.0)) {
+              const bodyGrad = ctx.createLinearGradient(
                 tailPt.x,
                 tailPt.y,
                 headPt.x,
                 headPt.y
               );
-              mainGrad.addColorStop(0, `rgba(${rgb}, 0)`);
-              mainGrad.addColorStop(0.35, `rgba(${rgb}, 0.26)`);
-              mainGrad.addColorStop(1, `rgba(${rgb}, 0.52)`);
-              ctx.fillStyle = mainGrad;
+              bodyGrad.addColorStop(0, `rgba(${rgb}, 0.14)`);
+              bodyGrad.addColorStop(0.35, `rgba(${rgb}, 0.56)`);
+              bodyGrad.addColorStop(1, `rgba(${rgb}, 0.84)`);
+              ctx.fillStyle = bodyGrad;
+              ctx.fill();
+
+              const rimGrad = ctx.createLinearGradient(
+                tailPt.x,
+                tailPt.y,
+                headPt.x,
+                headPt.y
+              );
+              rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+              rimGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.28)');
+              rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.52)');
+              ctx.strokeStyle = rimGrad;
+              ctx.lineWidth = 1.25;
+              ctx.stroke();
+            }
+
+            // 3. Reflejo húmedo superior (efecto gelatina brillante)
+            if (traceViscousPath(ctx, trail, now, 0.34, -1.4, -1.4)) {
+              const glossGrad = ctx.createLinearGradient(
+                tailPt.x,
+                tailPt.y,
+                headPt.x,
+                headPt.y
+              );
+              glossGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+              glossGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.26)');
+              glossGrad.addColorStop(1, 'rgba(255, 255, 255, 0.55)');
+              ctx.fillStyle = glossGrad;
               ctx.fill();
             }
 
-            // 3. Reflejo húmedo superior tipo agua/gelatina
-            if (buildWateryRibbon(ctx, trail, now, 0.36, -1.2, -1.2)) {
-              const sheenGrad = ctx.createLinearGradient(
-                tailPt.x,
-                tailPt.y,
-                headPt.x,
-                headPt.y
-              );
-              sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-              sheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
-              sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.32)');
-              ctx.fillStyle = sheenGrad;
+            // 4. Microburbujas atrapadas dentro del slime
+            for (let i = 1; i < trail.length - 1; i += 1) {
+              const pt = trail[i];
+              if (!pt.hasBubble) continue;
+              const life = 1 - (now - pt.born) / TRAIL_LIFETIME_MS;
+              if (life <= 0.15) continue;
+
+              const r = 1.6 * life;
+              ctx.beginPath();
+              ctx.arc(pt.x - 0.8, pt.y - 0.8, r, 0, Math.PI * 2);
+              ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 * life).toFixed(3)})`;
               ctx.fill();
             }
           }
