@@ -4,11 +4,18 @@ import { CATEGORIES, getCategoryLabel } from '../lib/categories.js';
 
 const AI_TASKS = [
   {
+    id: 'guess_title',
+    label: 'Adivinar título',
+    pro: false,
+    placeholder: 'Ej. chica robot en un mundo futuro que la restauran',
+    help: 'Describe lo que recuerdes de la trama o personajes y la IA adivina cómo se llama.',
+  },
+  {
     id: 'clean_item',
     label: 'Limpiar ficha',
     pro: false,
-    placeholder: 'Ej. origen 2010 pelis de sueños',
-    help: 'Estructura un texto rápido en una ficha lista para guardar.',
+    placeholder: 'Ej. origen 2010 sci fi de sueños',
+    help: 'Ordena un título o nota rápida en una ficha lista para guardar.',
   },
   {
     id: 'find_duplicates',
@@ -49,13 +56,14 @@ const AI_TASKS = [
 
 const CONFIDENCE_LABELS = {
   exact: 'Exacta',
-  high: 'Alta',
-  medium: 'Media',
+  high: 'Muy probable',
+  medium: 'Posible',
+  low: 'Alternativa',
 };
 
 export default function AiProbe({ activeRoom, roomItems, onItemAdded, onMoodChange }) {
-  const [taskId, setTaskId] = useState('clean_item');
-  const [text, setText] = useState('origen 2010 sci fi de sueños');
+  const [taskId, setTaskId] = useState('guess_title');
+  const [text, setText] = useState('una chica robot en un mundo futuro que la restauran');
   const [category, setCategory] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -116,7 +124,9 @@ export default function AiProbe({ activeRoom, roomItems, onItemAdded, onMoodChan
         onMoodChange(data?.result?.valido === false ? 'calm' : 'excited');
       }
     } catch (error) {
-      let msg = `${error.message}${error.code ? ` (${error.code})` : ''}`;
+      const detail = error.data?.detail ? ` · ${error.data.detail}` : '';
+      let msg = `${error.message}${error.code ? ` (${error.code}${detail})` : ''}`;
+
       if (error.code === 'RATE_LIMITED') {
         const secs = error.data?.retry_after_seconds;
         msg = secs
@@ -125,7 +135,7 @@ export default function AiProbe({ activeRoom, roomItems, onItemAdded, onMoodChan
       } else if (error.code === 'AI_NOT_CONFIGURED') {
         msg = 'Faltan las variables AI_API_URL, AI_API_KEY o AI_MODEL en Vercel.';
       } else if (error.code === 'AI_UNAVAILABLE' || error.code === 'AI_RATE_LIMITED') {
-        msg = 'El proveedor de IA no está disponible ahora mismo. Inténtalo en unos segundos.';
+        msg = `El proveedor de IA no respondió${detail}. Revisa tus variables en Vercel o inténtalo en unos segundos.`;
       } else if (error.code === 'PRO_REQUIRED') {
         msg = 'Esta tarea o categoría requiere una sala Pro.';
       }
@@ -189,8 +199,8 @@ export default function AiProbe({ activeRoom, roomItems, onItemAdded, onMoodChan
       <div>
         <h2 className="panel-title">Asistente IA (/api/ai)</h2>
         <p className="panel-subtitle">
-          Prueba tus tareas estructuradas sobre la sala activa y comprueba el consumo diario de
-          cuota.
+          Adivina títulos por descripción, limpia fichas, busca por ánimo o genera listas sobre la
+          sala activa.
         </p>
       </div>
 
@@ -259,7 +269,7 @@ export default function AiProbe({ activeRoom, roomItems, onItemAdded, onMoodChan
             <input
               type="text"
               className="field-input"
-              maxLength={200}
+              maxLength={240}
               placeholder={currentTask.placeholder}
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -325,6 +335,49 @@ export default function AiProbe({ activeRoom, roomItems, onItemAdded, onMoodChan
 
           {resData?.valido === false && (
             <div className="form-alert is-info">{resData.motivo}</div>
+          )}
+
+          {resData?.valido === true && response.task === 'guess_title' && (
+            <div className="search-results">
+              {(resData.guesses || []).map((guess, idx) => {
+                const key = `guess:${idx}:${guess.title}`;
+                return (
+                  <div key={key} className="search-result-item">
+                    <div className="search-result-header">
+                      <div>
+                        <div className="search-result-title">
+                          {guess.title} ({CONFIDENCE_LABELS[guess.confidence] || guess.confidence})
+                        </div>
+                        <div className="search-result-meta">
+                          {[getCategoryLabel(guess.category), guess.year, guess.reason]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={savingKey === key}
+                        onClick={() =>
+                          handleQuickSave(key, {
+                            category: guess.category,
+                            title: guess.title,
+                            year: guess.year ?? null,
+                            synopsis: guess.reason || null,
+                          })
+                        }
+                      >
+                        {savingKey === key
+                          ? '…'
+                          : savedKeys.has(key)
+                            ? 'Añadida ✓'
+                            : '+ Añadir'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           )}
 
           {resData?.valido === true && response.task === 'clean_item' && (

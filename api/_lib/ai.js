@@ -1,9 +1,10 @@
 import { ALL_CATEGORIES, FREE_CATEGORIES, sanitizeText } from './supabase.js';
 
-export const MAX_INPUT_LENGTH = 200;
+export const MAX_INPUT_LENGTH = 240;
 
 export const ALLOWED_TASKS = new Set([
   'clean_item',
+  'guess_title',
   'find_duplicates',
   'mood_search',
   'draft_list',
@@ -13,7 +14,7 @@ export const ALLOWED_TASKS = new Set([
 
 export const PRO_TASKS = new Set(['tie_breaker', 'pack_generator']);
 
-const TOTAL_DEADLINE_MS = 8500;
+const TOTAL_DEADLINE_MS = 9500;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,12 +74,15 @@ function extractMessageText(data) {
   return '';
 }
 
-function extractJsonObject(rawText) {
+function extractJsonObject(rawText, providerName) {
   if (!rawText || typeof rawText !== 'string') {
-    throw new Error('AI_INVALID_JSON');
+    const err = new Error('AI_EMPTY_RESPONSE');
+    err.provider = providerName;
+    throw err;
   }
 
   const cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
@@ -90,20 +94,26 @@ function extractJsonObject(rawText) {
       return parsed;
     }
   } catch {
-    // Si la IA añadió alguna frase alrededor, recortamos solo del primer { al último }
+    // Recortamos del primer { al último } si hubo texto alrededor
   }
 
   const firstBrace = cleaned.indexOf('{');
   const lastBrace = cleaned.lastIndexOf('}');
   if (firstBrace !== -1 && lastBrace > firstBrace) {
-    const slice = cleaned.slice(firstBrace, lastBrace + 1);
-    const parsed = JSON.parse(slice);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed;
+    try {
+      const slice = cleaned.slice(firstBrace, lastBrace + 1);
+      const parsed = JSON.parse(slice);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // Caemos al error controlado de abajo
     }
   }
 
-  throw new Error('AI_INVALID_JSON');
+  const err = new Error('AI_INVALID_JSON');
+  err.provider = providerName;
+  throw err;
 }
 
 async function sendCompletionRequest({
@@ -132,21 +142,36 @@ async function sendCompletionRequest({
     payload.response_format = { type: 'json_object' };
   }
 
-  const response = await fetch(provider.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${provider.apiKey}`,
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(Math.max(1500, timeoutMs)),
-  });
+  if (
+    (provider.url.includes('groq.com') && provider.model.includes('gpt-oss')) ||
+    provider.url.includes('generativelanguage.googleapis.com')
+  ) {
+    payload.reasoning_effort = 'low';
+  }
+
+  let response;
+  try {
+    response = await fetch(provider.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${provider.apiKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(Math.max(1500, timeoutMs)),
+    });
+  } catch (fetchErr) {
+    const err = new Error(fetchErr?.name === 'TimeoutError' ? 'AI_TIMEOUT' : 'AI_NETWORK_ERROR');
+    err.provider = provider.name;
+    throw err;
+  }
 
   if (!response.ok) {
     const bodyText = await response.text().catch(() => '');
     const err = new Error(`AI_HTTP_${response.status}`);
     err.status = response.status;
+    err.provider = provider.name;
     err.body = bodyText.slice(0, 300);
     err.retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
     throw err;
@@ -154,14 +179,14 @@ async function sendCompletionRequest({
 
   const data = await response.json();
   const text = extractMessageText(data);
-  return extractJsonObject(text);
+  return extractJsonObject(text, provider.name);
 }
 
 export async function callAiJson({
   systemPrompt,
   userData,
   temperature = 0.25,
-  maxTokens = 600,
+  maxTokens = 2048,
 }) {
   const providers = getConfiguredProviders();
   if (providers.length === 0) {
@@ -194,24 +219,20 @@ export async function callAiJson({
       } catch (err) {
         lastError = err;
 
-        // Algunos modelos gratuitos no aceptan response_format: reintentamos sin él
         if (err.status === 400 && useJsonMode) {
           useJsonMode = false;
           continue;
         }
 
-        // Ante saturación (429/503), esperamos un poco solo si aún queda margen
         if (err.status === 429 || err.status === 503) {
           const waitMs = Math.min(err.retryAfterMs || 900, 1500);
           if (attempt === 0 && deadline - Date.now() > waitMs + 2000) {
             await sleep(waitMs);
             continue;
           }
-          // Si ya no queda tiempo o falló otra vez, saltamos al proveedor de respaldo
           break;
         }
 
-        // Ante otro error, probamos directamente el proveedor de respaldo
         break;
       }
     }
@@ -262,7 +283,9 @@ export function validateTaskResult(task, raw, context = {}) {
       ? context.preferredCategory
       : task === 'pack_generator'
         ? 'challenge'
-        : 'plan';
+        : task === 'guess_title'
+          ? 'movie'
+          : 'plan';
 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return {
@@ -296,6 +319,44 @@ export function validateTaskResult(task, raw, context = {}) {
       tags: cleanStringList(raw.tags, 6, 30),
       synopsis_hint: sanitizeText(raw.synopsis_hint || '', 260) || null,
     };
+  }
+
+  if (task === 'guess_title') {
+    const rawGuesses = Array.isArray(raw.guesses) ? raw.guesses : [];
+    const guesses = [];
+    const seen = new Set();
+
+    for (const entry of rawGuesses) {
+      const title = sanitizeText(entry?.title || '', 160);
+      const key = normalizeForMatch(title);
+      if (!title || seen.has(key)) continue;
+      seen.add(key);
+
+      const cat = String(entry?.category || '').trim();
+      const conf = ['high', 'medium', 'low'].includes(entry?.confidence)
+        ? entry.confidence
+        : 'medium';
+
+      guesses.push({
+        title,
+        category: allowedCategories.has(cat) ? cat : fallbackCategory,
+        year: parseSafeYear(entry?.year),
+        confidence: conf,
+        reason:
+          sanitizeText(entry?.reason || 'Encaja con las pistas que has dado.', 180) || null,
+      });
+
+      if (guesses.length >= 4) break;
+    }
+
+    if (guesses.length === 0) {
+      return {
+        valido: false,
+        motivo: 'No pude identificar ninguna obra clara con esas pistas. Prueba añadiendo algún detalle más.',
+      };
+    }
+
+    return { valido: true, guesses };
   }
 
   if (task === 'find_duplicates') {

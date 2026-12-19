@@ -38,6 +38,17 @@ function buildSystemPrompt(task, isPro) {
     );
   }
 
+  if (task === 'guess_title') {
+    return (
+      `${BASE_SECURITY_RULES} ` +
+      `Tarea: el usuario no recuerda el título exacto de una película, serie, libro, videojuego o similar y describe lo que recuerda (trama, personajes, escenas o época). ` +
+      `Identifica entre 1 y 4 obras reales que encajen mejor ordenadas de más probable a menos probable. ` +
+      `Categorías permitidas: ${categories}. ` +
+      `Devuelve exactamente: {"valido": true, "guesses": [{"title": "título oficial conocido en español", "category": "...", "year": null o numero, "confidence": "high|medium|low", "reason": "frase breve explicando por qué encaja con lo que recuerda"}]}. ` +
+      `Si no existe ninguna obra real que encaje con esas pistas, devuelve {"valido": false, "motivo": "No encontré ninguna obra clara con esas pistas."}.`
+    );
+  }
+
   if (task === 'find_duplicates') {
     return (
       `${BASE_SECURITY_RULES} ` +
@@ -147,7 +158,6 @@ async function runFallback({ supabase, task, text, isPro, allowedArray, preferre
       };
     }
 
-    // Si tampoco hay nada en global_catalog, degradamos a búsqueda en Wikidata
     if (text.length >= 2) {
       try {
         const wikiCandidates = await searchWikidata(text, task === 'clean_item' ? 1 : 5);
@@ -292,12 +302,10 @@ export default async function handler(req, res) {
   }
 
   try {
-    // --- Preparación de datos y atajos sin gastar IA ---
     let aiUserData = {};
     const validationContext = { isPro, preferredCategory, candidateMap: new Map() };
 
     if (task === 'clean_item') {
-      // Atajo: si ya existe un título idéntico en global_catalog, no gastamos IA
       const safePattern = text.replace(/[(),%_* "'\\]/g, ' ').replace(/\s+/g, ' ').trim();
       if (safePattern.length >= 2) {
         let cacheQuery = auth.supabase
@@ -336,6 +344,8 @@ export default async function handler(req, res) {
       }
 
       aiUserData = { text, preferred_category: preferredCategory };
+    } else if (task === 'guess_title') {
+      aiUserData = { clue: text, preferred_category: preferredCategory };
     } else if (task === 'find_duplicates') {
       let query = auth.supabase
         .from('room_items')
@@ -488,7 +498,6 @@ export default async function handler(req, res) {
       };
     }
 
-    // --- Control de enfriamiento y tope diario en Supabase ---
     const { data: quota, error: quotaErr } = await auth.supabase.rpc(
       'check_and_consume_ai_quota',
       {
@@ -513,16 +522,15 @@ export default async function handler(req, res) {
       });
     }
 
-    // --- Llamada a la IA con respaldo automático ---
     const temperature =
-      task === 'clean_item' || task === 'find_duplicates' ? 0.2 : 0.5;
+      task === 'clean_item' || task === 'find_duplicates' ? 0.2 : 0.45;
 
     try {
       const { data: rawResult } = await callAiJson({
         systemPrompt: buildSystemPrompt(task, isPro),
         userData: aiUserData,
         temperature,
-        maxTokens: 650,
+        maxTokens: 2048,
       });
 
       const cleanResult = validateTaskResult(task, rawResult, validationContext);
@@ -539,9 +547,13 @@ export default async function handler(req, res) {
         result: cleanResult,
       });
     } catch (aiErr) {
-      console.error('Fallo temporal de IA:', aiErr?.message || aiErr);
+      console.error('[api/ai] Fallo temporal de IA:', {
+        provider: aiErr?.provider || null,
+        status: aiErr?.status || null,
+        message: aiErr?.message || String(aiErr),
+        body: aiErr?.body || null,
+      });
 
-      // Degradación elegante hacia catálogo local y Wikidata si la IA se satura o falta la clave
       const fallbackResult = await runFallback({
         supabase: auth.supabase,
         task,
@@ -568,6 +580,10 @@ export default async function handler(req, res) {
       }
 
       const statusCode = aiErr?.status === 429 ? 429 : 503;
+      const detail = aiErr?.provider
+        ? `${aiErr.message} (${aiErr.provider})`
+        : aiErr?.message || 'UNKNOWN';
+
       return res.status(statusCode).json({
         ok: false,
         error:
@@ -576,6 +592,7 @@ export default async function handler(req, res) {
             : statusCode === 429
               ? 'AI_RATE_LIMITED'
               : 'AI_UNAVAILABLE',
+        detail,
       });
     }
   } catch (err) {
