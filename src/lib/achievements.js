@@ -1,5 +1,7 @@
 const SLIME_TAPS_KEY = 'marivamood_slime_taps_v1';
 const ACCESSORY_KEY_PREFIX = 'marivamood_slime_acc_';
+const OWNED_ACC_KEY_PREFIX = 'marivamood_owned_acc_';
+const SPENT_COINS_KEY_PREFIX = 'marivamood_spent_coins_';
 
 export function getSlimeTaps() {
   try {
@@ -36,19 +38,254 @@ export function setStoredAccessory(roomId = 'default', accessoryId = 'none') {
   }
 }
 
+export function getStoredOwnedAccessories(userId = 'default') {
+  try {
+    const raw = localStorage.getItem(`${OWNED_ACC_KEY_PREFIX}${userId || 'default'}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setStoredOwnedAccessories(userId = 'default', list = []) {
+  try {
+    localStorage.setItem(
+      `${OWNED_ACC_KEY_PREFIX}${userId || 'default'}`,
+      JSON.stringify([...new Set(list)])
+    );
+  } catch {
+    // Ignoramos si el almacenamiento está restringido
+  }
+}
+
+export function getStoredSpentCoins(userId = 'default') {
+  try {
+    const raw = Number(localStorage.getItem(`${SPENT_COINS_KEY_PREFIX}${userId || 'default'}`) || '0');
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setStoredSpentCoins(userId = 'default', amount = 0) {
+  try {
+    localStorage.setItem(
+      `${SPENT_COINS_KEY_PREFIX}${userId || 'default'}`,
+      String(Math.max(0, Math.floor(amount)))
+    );
+  } catch {
+    // Ignoramos si el almacenamiento está restringido
+  }
+}
+
 export const SLIME_ACCESSORIES = {
-  bow: { id: 'bow', label: 'Lazo clásico del Slime' },
-  sprout: { id: 'sprout', label: 'Brote mágico' },
-  glasses: { id: 'glasses', label: 'Gafas de lectura' },
-  '3d_glasses': { id: '3d_glasses', label: 'Gafas de cine 3D' },
-  headphones: { id: 'headphones', label: 'Auriculares cozy' },
-  beret: { id: 'beret', label: 'Boina de exploradora' },
-  sleep_cap: { id: 'sleep_cap', label: 'Gorro de dormir con luna' },
-  cat_ears: { id: 'cat_ears', label: 'Orejas de gatito' },
-  halo: { id: 'halo', label: 'Halo estelar' },
-  crown: { id: 'crown', label: 'Corona dorada del Slime' },
-  celestial_crown: { id: 'celestial_crown', label: 'Corona celestial animada' },
+  bow: {
+    id: 'bow',
+    label: 'Lazo clásico del Slime',
+    source: 'Logro: El comienzo',
+    desc: 'Un lazo rosado suave colocado con mimo en un lateral.',
+  },
+  sprout: {
+    id: 'sprout',
+    label: 'Brote mágico',
+    source: 'Logro: Primera huella',
+    desc: 'Dos hojitas frescas que brotan al completar vuestra primera ficha.',
+  },
+  glasses: {
+    id: 'glasses',
+    label: 'Gafas de lectura',
+    source: 'Logro: Curadora de sala',
+    desc: 'Montura redonda ligera para revisar sinopsis y reseñas.',
+  },
+  '3d_glasses': {
+    id: '3d_glasses',
+    label: 'Gafas de cine 3D',
+    source: 'Logro: Cinéfila de sofá',
+    desc: 'Cristales azul y rojo listos para sesión doble de películas.',
+  },
+  headphones: {
+    id: 'headphones',
+    label: 'Auriculares cozy',
+    source: 'Logro: Un capítulo más',
+    desc: 'Cascos acolchados a juego con el color de la sala.',
+  },
+  beret: {
+    id: 'beret',
+    label: 'Boina de exploradora',
+    source: 'Logro: Cómplices de finde',
+    desc: 'Boina ladeada ideal para apuntar planes y escapadas.',
+  },
+  sleep_cap: {
+    id: 'sleep_cap',
+    label: 'Gorro de dormir con luna',
+    source: 'Logro: Maratonista nocturna',
+    desc: 'Gorro nocturno con pompón lunar para trasnochar viendo series.',
+  },
+  cat_ears: {
+    id: 'cat_ears',
+    label: 'Orejas de gatito',
+    source: 'Logro: Cuidadora experta',
+    desc: 'Orejas felinas suaves desbloqueadas a base de mimos.',
+  },
+  halo: {
+    id: 'halo',
+    label: 'Halo estelar',
+    source: 'Logro: Voz de la sala',
+    desc: 'Aro dorado flotante ganado por escribir reseñas verificadas.',
+  },
+  crown: {
+    id: 'crown',
+    label: 'Corona dorada del Slime',
+    source: 'Logro: Centenaria',
+    desc: 'Corona real forjada tras completar 100 fichas juntas.',
+  },
+  celestial_crown: {
+    id: 'celestial_crown',
+    label: 'Corona celestial animada',
+    source: 'Logro: Leyenda',
+    desc: 'Corona suprema con anillo orbital para leyendas de la cabaña.',
+  },
+  scarf: {
+    id: 'scarf',
+    label: 'Bufanda acogedora',
+    source: 'Tienda de monedas',
+    desc: 'Bufanda calentita para las noches junto a la fogata.',
+  },
+  sparkle_aura: {
+    id: 'sparkle_aura',
+    label: 'Destellos de gelatina',
+    source: 'Tienda de monedas',
+    desc: 'Pequeñas chispas luminosas flotando alrededor del Slime.',
+  },
+  flower_crown: {
+    id: 'flower_crown',
+    label: 'Corona de flores silvestres',
+    source: 'Tienda de monedas',
+    desc: 'Guirnalda primaveral tejida a mano.',
+  },
 };
+
+export const SHOP_ITEMS = [
+  // Colección base canjeable ya con monedas
+  {
+    id: 'scarf',
+    section: 'coins',
+    title: 'Bufanda acogedora',
+    subtitle: 'Complemento de cabaña',
+    desc: 'Bufanda suave alrededor del cuerpo para las sesiones de manta y peli.',
+    price: 45,
+    comingSoon: false,
+    isPaidSpecial: false,
+  },
+  {
+    id: 'sparkle_aura',
+    section: 'coins',
+    title: 'Destellos de gelatina',
+    subtitle: 'Efecto visual suave',
+    desc: 'Rodea al Slime con destellos estelares mientras pasea por la cabaña.',
+    price: 75,
+    comingSoon: false,
+    isPaidSpecial: false,
+  },
+  {
+    id: 'flower_crown',
+    section: 'coins',
+    title: 'Corona de flores silvestres',
+    subtitle: 'Complemento artesanal',
+    desc: 'Flores pastel sobre la cabeza para darle un toque primaveral.',
+    price: 110,
+    comingSoon: false,
+    isPaidSpecial: false,
+  },
+
+  // Outfits característicos de series y pelis (Próximamente)
+  {
+    id: 'soon_ghibli_forest',
+    section: 'series_movies',
+    title: 'Sombrero del Bosque & Espíritu Hollín',
+    subtitle: 'Inspirado en animación japonesa',
+    desc: 'Outfit temático de película con sombrero campestre y pequeño acompañante.',
+    price: 180,
+    comingSoon: true,
+    isPaidSpecial: false,
+  },
+  {
+    id: 'soon_magic_academy',
+    section: 'series_movies',
+    title: 'Capa y Bufanda de Academia Mágica',
+    subtitle: 'Inspirado en saga de cine fantástico',
+    desc: 'Túnica de aprendiz con gafas redondas y varita brillante.',
+    price: 200,
+    comingSoon: true,
+    isPaidSpecial: false,
+  },
+  {
+    id: 'soon_retro_80s',
+    section: 'series_movies',
+    title: 'Gorra Retro & Walkie-Talkie',
+    subtitle: 'Inspirado en series de misterio ochentero',
+    desc: 'Look clásico de pandilla nocturna con linterna y gorra bicolor.',
+    price: 190,
+    comingSoon: true,
+    isPaidSpecial: false,
+  },
+  {
+    id: 'soon_galactic_hero',
+    section: 'series_movies',
+    title: 'Capucha Galáctica & Sable Estelar',
+    subtitle: 'Inspirado en ciencia ficción espacial',
+    desc: 'Atuendo interestelar con brillo de plasma en el borde.',
+    price: 220,
+    comingSoon: true,
+    isPaidSpecial: false,
+  },
+
+  // Ediciones muy especiales con efectos avanzados (De pago · Próximamente)
+  {
+    id: 'fx_aurora_slime',
+    section: 'special_fx',
+    title: 'Slime Aurora Boreal (Efecto Reactivo)',
+    subtitle: 'Edición Especial · De pago',
+    desc: 'Cambia de matiz iridiscente al caminar y deja ondas de aurora tras cada salto.',
+    priceLabel: 'Edición Especial · Próximamente',
+    comingSoon: true,
+    isPaidSpecial: true,
+  },
+  {
+    id: 'fx_constellation_spirit',
+    section: 'special_fx',
+    title: 'Espíritu de Constelación Viva',
+    subtitle: 'Edición Especial · De pago',
+    desc: 'Órbita de estrellas animadas, halo cósmico y expresiones exclusivas en la cabaña.',
+    priceLabel: 'Edición Especial · Próximamente',
+    comingSoon: true,
+    isPaidSpecial: true,
+  },
+];
+
+export const COIN_RULES = [
+  { label: 'Publicar una reseña verificada (mín. 10 palabras)', coins: '+25 monedas' },
+  { label: 'Completar una película, serie o plan', coins: '+15 monedas' },
+  { label: 'Añadir una ficha nueva a la sala', coins: '+5 monedas' },
+  { label: 'Desbloquear un logro de la cabaña', coins: '+30 monedas' },
+  { label: 'Mimar al Slime (cada 10 caricias)', coins: '+2 monedas' },
+];
+
+export function calculateEarnedCoins({
+  totalItems = 0,
+  totalCompleted = 0,
+  reviewsCount = 0,
+  unlockedAchievementsCount = 0,
+  slimeTaps = 0,
+}) {
+  const fromItems = Math.max(0, totalItems) * 5;
+  const fromCompleted = Math.max(0, totalCompleted) * 15;
+  const fromReviews = Math.max(0, reviewsCount) * 25;
+  const fromAchievements = Math.max(0, unlockedAchievementsCount) * 30;
+  const fromTaps = Math.min(50, Math.floor(Math.max(0, slimeTaps) / 10)) * 2;
+  return fromItems + fromCompleted + fromReviews + fromAchievements + fromTaps;
+}
 
 export const ACHIEVEMENT_CATEGORIES = [
   { id: 'collection', label: 'COLECCIÓN Y SALA' },
@@ -70,7 +307,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Guarda tu primera ficha en la sala',
     target: 1,
     metric: 'totalItems',
-    reward: 'Lazo clásico del Slime',
+    reward: 'Lazo clásico del Slime (Inventario)',
     accessoryId: 'bow',
   },
   {
@@ -80,7 +317,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '15 fichas guardadas en la sala',
     target: 15,
     metric: 'totalItems',
-    reward: 'Marcapáginas brillante',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'col_50',
@@ -89,7 +326,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '50 fichas guardadas en la sala',
     target: 50,
     metric: 'totalItems',
-    reward: 'Gafas de lectura',
+    reward: 'Gafas de lectura (Inventario)',
     accessoryId: 'glasses',
   },
   {
@@ -99,7 +336,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '120 fichas guardadas en la sala',
     target: 120,
     metric: 'totalItems',
-    reward: 'Diadema estelar',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'col_250',
@@ -108,7 +345,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '250 fichas guardadas en la sala',
     target: 250,
     metric: 'totalItems',
-    reward: 'Aura archivista',
+    reward: '+30 monedas Slime',
   },
 
   // 2. Completadas totales (5)
@@ -119,7 +356,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Completa tu primera ficha',
     target: 1,
     metric: 'totalCompleted',
-    reward: 'Brote mágico',
+    reward: 'Brote mágico (Inventario)',
     accessoryId: 'sprout',
   },
   {
@@ -129,7 +366,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '10 fichas completadas',
     target: 10,
     metric: 'totalCompleted',
-    reward: 'Bufanda cálida',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'done_50',
@@ -138,7 +375,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '50 fichas completadas',
     target: 50,
     metric: 'totalCompleted',
-    reward: 'Medalla de plata líquida',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'done_100',
@@ -147,7 +384,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '100 fichas completadas',
     target: 100,
     metric: 'totalCompleted',
-    reward: 'Corona dorada del Slime',
+    reward: 'Corona dorada del Slime (Inventario)',
     accessoryId: 'crown',
   },
   {
@@ -157,7 +394,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '250 fichas completadas',
     target: 250,
     metric: 'totalCompleted',
-    reward: 'Corona celestial animada',
+    reward: 'Corona celestial animada (Inventario)',
     accessoryId: 'celestial_crown',
   },
 
@@ -169,7 +406,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Completa 1 película',
     target: 1,
     metric: 'moviesDone',
-    reward: 'Entrada de cine retro',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'mov_10',
@@ -178,7 +415,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '10 películas completadas',
     target: 10,
     metric: 'moviesDone',
-    reward: 'Gafas de cine 3D',
+    reward: 'Gafas de cine 3D (Inventario)',
     accessoryId: '3d_glasses',
   },
   {
@@ -188,7 +425,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '30 películas completadas',
     target: 30,
     metric: 'moviesDone',
-    reward: 'Cubo de palomitas',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'mov_75',
@@ -197,7 +434,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '75 películas completadas',
     target: 75,
     metric: 'moviesDone',
-    reward: 'Claqueta de directora',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'mov_150',
@@ -206,7 +443,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '150 películas completadas',
     target: 150,
     metric: 'moviesDone',
-    reward: 'Estrella del paseo',
+    reward: '+30 monedas Slime',
   },
 
   // 4. Series y anime (5)
@@ -217,7 +454,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Completa 1 serie o anime',
     target: 1,
     metric: 'seriesDone',
-    reward: 'Mando a distancia mini',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'ser_5',
@@ -226,7 +463,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '5 series completadas',
     target: 5,
     metric: 'seriesDone',
-    reward: 'Auriculares cozy',
+    reward: 'Auriculares cozy (Inventario)',
     accessoryId: 'headphones',
   },
   {
@@ -236,7 +473,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '15 series completadas',
     target: 15,
     metric: 'seriesDone',
-    reward: 'Gorro de dormir con luna',
+    reward: 'Gorro de dormir con luna (Inventario)',
     accessoryId: 'sleep_cap',
   },
   {
@@ -246,7 +483,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '35 series completadas',
     target: 35,
     metric: 'seriesDone',
-    reward: 'Manta estrellada',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'ser_80',
@@ -255,7 +492,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '80 series completadas',
     target: 80,
     metric: 'seriesDone',
-    reward: 'Halo de maratón infinito',
+    reward: '+30 monedas Slime',
   },
 
   // 5. Planes y experiencias (5)
@@ -266,7 +503,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Completa 1 plan o actividad',
     target: 1,
     metric: 'plansDone',
-    reward: 'Brújula de bolsillo',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'plan_10',
@@ -275,7 +512,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '10 planes completados',
     target: 10,
     metric: 'plansDone',
-    reward: 'Boina de exploradora',
+    reward: 'Boina de exploradora (Inventario)',
     accessoryId: 'beret',
   },
   {
@@ -285,7 +522,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '25 planes completados',
     target: 25,
     metric: 'plansDone',
-    reward: 'Cámara instantánea',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'plan_60',
@@ -294,7 +531,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '60 planes completados',
     target: 60,
     metric: 'plansDone',
-    reward: 'Mochila de escapada',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'plan_120',
@@ -303,7 +540,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '120 planes completados',
     target: 120,
     metric: 'plansDone',
-    reward: 'Alas de travesía',
+    reward: '+30 monedas Slime',
   },
 
   // 6. Tiempo compartido en horas (5)
@@ -314,7 +551,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Acumula 2 horas completadas',
     target: 2,
     metric: 'totalHours',
-    reward: 'Reloj de arena suave',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'hrs_20',
@@ -323,7 +560,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '20 horas completadas',
     target: 20,
     metric: 'totalHours',
-    reward: 'Taza humeante de cacao',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'hrs_100',
@@ -332,7 +569,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '100 horas completadas',
     target: 100,
     metric: 'totalHours',
-    reward: 'Farolillo de fogata',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'hrs_250',
@@ -341,7 +578,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '250 horas completadas',
     target: 250,
     metric: 'totalHours',
-    reward: 'Reloj astronómico',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'hrs_500',
@@ -350,7 +587,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '500 horas completadas',
     target: 500,
     metric: 'totalHours',
-    reward: 'Constelación personal',
+    reward: '+30 monedas Slime',
   },
 
   // 7. Reseñas verificadas (5)
@@ -361,7 +598,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Escribe 1 reseña verificada (mín. 10 palabras)',
     target: 1,
     metric: 'reviewsCount',
-    reward: 'Pluma de crítica',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'rev_5',
@@ -370,7 +607,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Escribe 5 reseñas verificadas',
     target: 5,
     metric: 'reviewsCount',
-    reward: 'Halo estelar',
+    reward: 'Halo estelar (Inventario)',
     accessoryId: 'halo',
   },
   {
@@ -380,7 +617,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Escribe 15 reseñas verificadas',
     target: 15,
     metric: 'reviewsCount',
-    reward: 'Monóculo de cine',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'rev_40',
@@ -389,7 +626,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Escribe 40 reseñas verificadas',
     target: 40,
     metric: 'reviewsCount',
-    reward: 'Tintero de cristal',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'rev_100',
@@ -398,7 +635,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Escribe 100 reseñas verificadas',
     target: 100,
     metric: 'reviewsCount',
-    reward: 'Laurel de crítica',
+    reward: '+30 monedas Slime',
   },
 
   // 8. Vínculo con el Slime (5)
@@ -409,7 +646,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: 'Acaricia al Slime 5 veces',
     target: 5,
     metric: 'slimeTaps',
-    reward: 'Rubor rosado extra',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'slime_50',
@@ -418,7 +655,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '50 caricias al Slime',
     target: 50,
     metric: 'slimeTaps',
-    reward: 'Corazón flotante',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'slime_200',
@@ -427,7 +664,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '200 caricias al Slime',
     target: 200,
     metric: 'slimeTaps',
-    reward: 'Orejas de gatito',
+    reward: 'Orejas de gatito (Inventario)',
     accessoryId: 'cat_ears',
   },
   {
@@ -437,7 +674,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '500 caricias al Slime',
     target: 500,
     metric: 'slimeTaps',
-    reward: 'Brillo iridiscente',
+    reward: '+30 monedas Slime',
   },
   {
     id: 'slime_1000',
@@ -446,7 +683,7 @@ export const ACHIEVEMENTS_CATALOG = [
     desc: '1.000 caricias al Slime',
     target: 1000,
     metric: 'slimeTaps',
-    reward: 'Corona real de gelatina',
+    reward: '+30 monedas Slime',
   },
 ];
 

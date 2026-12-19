@@ -3,19 +3,27 @@ import AdminPanel from './components/AdminPanel.jsx';
 import AiProbe from './components/AiProbe.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CabinScene from './components/CabinScene.jsx';
+import RoamingSlime from './components/RoamingSlime.jsx';
 import RoomItemsPanel from './components/RoomItemsPanel.jsx';
 import RoomsPanel from './components/RoomsPanel.jsx';
 import SearchProbe from './components/SearchProbe.jsx';
 import SettingsView from './components/SettingsView.jsx';
 import SlimeCursor from './components/SlimeCursor.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
+import SlimeWardrobeView from './components/SlimeWardrobeView.jsx';
 import StatsView from './components/StatsView.jsx';
 import UserMenu from './components/UserMenu.jsx';
 import {
+  calculateEarnedCoins,
+  evaluateAchievements,
   getSlimeTaps,
   getStoredAccessory,
+  getStoredOwnedAccessories,
+  getStoredSpentCoins,
   incrementSlimeTaps,
   setStoredAccessory,
+  setStoredOwnedAccessories,
+  setStoredSpentCoins,
 } from './lib/achievements.js';
 import { applyTheme, getInitialPreferences, getPaletteById } from './lib/palettes.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
@@ -40,6 +48,7 @@ const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 const MAIN_TABS = [
   { id: 'cabin', label: 'Cabaña' },
   { id: 'library', label: 'Explorar y Listas' },
+  { id: 'slime', label: 'Slime y Tienda' },
   { id: 'stats', label: 'Estadísticas' },
 ];
 
@@ -68,8 +77,11 @@ export default function App() {
   const [equippedAccessory, setEquippedAccessory] = useState(() =>
     getStoredAccessory('default')
   );
+  const [slimeMotion, setSlimeMotion] = useState(true);
+  const [purchasedAccessories, setPurchasedAccessories] = useState([]);
+  const [spentCoins, setSpentCoins] = useState(0);
 
-  // Vistas: 'cabin' | 'library' | 'stats' | 'settings' | 'customize' | 'achievements' | 'admin'
+  // Vistas: 'cabin' | 'library' | 'slime' | 'stats' | 'settings' | 'customize' | 'achievements' | 'admin'
   const [activeView, setActiveView] = useState('cabin');
 
   const [session, setSession] = useState(null);
@@ -111,8 +123,10 @@ export default function App() {
       const nextAcc =
         activeRoom.slime_accessory || getStoredAccessory(activeRoom.id) || 'none';
       setEquippedAccessory(nextAcc);
+      setSlimeMotion(activeRoom.slime_motion !== false);
     } else {
       setEquippedAccessory(getStoredAccessory('default'));
+      setSlimeMotion(true);
     }
   }, [activeRoom]);
 
@@ -170,11 +184,30 @@ export default function App() {
     if (!supabase || !userId) return;
     const { data } = await supabase
       .from('profiles')
-      .select('id, username, display_name, avatar_url, role, is_pro')
+      .select(
+        'id, username, display_name, avatar_url, role, is_pro, owned_accessories, slime_coins_spent'
+      )
       .eq('id', userId)
       .maybeSingle();
 
-    if (data) setProfile(data);
+    if (data) {
+      setProfile(data);
+      const mergedOwned = [
+        ...new Set([
+          ...(Array.isArray(data.owned_accessories) ? data.owned_accessories : []),
+          ...getStoredOwnedAccessories(userId),
+        ]),
+      ];
+      const mergedSpent = Math.max(
+        Number(data.slime_coins_spent) || 0,
+        getStoredSpentCoins(userId)
+      );
+      setPurchasedAccessories(mergedOwned);
+      setSpentCoins(mergedSpent);
+    } else {
+      setPurchasedAccessories(getStoredOwnedAccessories(userId));
+      setSpentCoins(getStoredSpentCoins(userId));
+    }
   }, [userId]);
 
   const loadRooms = useCallback(
@@ -206,7 +239,7 @@ export default function App() {
         const { data: roomRows, error: roomErr } = await supabase
           .from('rooms')
           .select(
-            'id, name, invite_code, is_pro, max_members, owner_id, theme_mode, palette_id, slime_color, slime_accessory, created_at'
+            'id, name, invite_code, is_pro, max_members, owner_id, theme_mode, palette_id, slime_color, slime_accessory, slime_motion, created_at'
           )
           .in('id', roomIds)
           .order('created_at', { ascending: true });
@@ -350,6 +383,40 @@ export default function App() {
     }
   }
 
+  async function handleToggleSlimeMotion(nextMotion) {
+    setSlimeMotion(nextMotion);
+    if (supabase && activeRoomId) {
+      setRooms((prev) =>
+        prev.map((r) => (r.id === activeRoomId ? { ...r, slime_motion: nextMotion } : r))
+      );
+      await supabase
+        .from('rooms')
+        .update({ slime_motion: nextMotion })
+        .eq('id', activeRoomId);
+    }
+  }
+
+  async function handleBuyShopItem(shopItem) {
+    const nextOwned = [...new Set([...purchasedAccessories, shopItem.id])];
+    const nextSpent = spentCoins + shopItem.price;
+
+    setPurchasedAccessories(nextOwned);
+    setSpentCoins(nextSpent);
+    setStoredOwnedAccessories(userId || 'default', nextOwned);
+    setStoredSpentCoins(userId || 'default', nextSpent);
+    setMood('excited');
+
+    if (supabase && userId) {
+      await supabase
+        .from('profiles')
+        .update({
+          owned_accessories: nextOwned,
+          slime_coins_spent: nextSpent,
+        })
+        .eq('id', userId);
+    }
+  }
+
   function handleSelectPalette(nextId) {
     setPaletteId(nextId);
     setMood('happy');
@@ -417,14 +484,78 @@ export default function App() {
     }
   }
 
+  const completedItems = roomItems.filter((i) => i.status === 'completed');
   const pendingCount = roomItems.filter((i) => i.status === 'pending').length;
-  const completedCount = roomItems.filter((i) => i.status === 'completed').length;
+  const completedCount = completedItems.length;
   const myVerifiedReviewsCount = roomReviews.filter((r) => r.user_id === userId).length;
+
+  // Cálculo de logros desbloqueados, inventario disponible y monedas
+  const evaluatedAchievements = useMemo(() => {
+    const moviesDone = completedItems.filter((i) => i.category === 'movie').length;
+    const seriesDone = completedItems.filter((i) => i.category === 'series').length;
+    const plansDone = completedItems.filter(
+      (i) => i.category !== 'movie' && i.category !== 'series'
+    ).length;
+    const totalMinutes = completedItems.reduce(
+      (acc, item) => acc + (Number(item.duration_minutes) || 0),
+      0
+    );
+
+    return evaluateAchievements({
+      totalItems: roomItems.length,
+      totalCompleted: completedCount,
+      moviesDone,
+      seriesDone,
+      plansDone,
+      totalHours: Math.floor(totalMinutes / 60),
+      reviewsCount: myVerifiedReviewsCount,
+      slimeTaps,
+    });
+  }, [roomItems.length, completedItems, completedCount, myVerifiedReviewsCount, slimeTaps]);
+
+  const unlockedAchievements = evaluatedAchievements.filter((a) => a.unlocked);
+
+  const inventoryIds = useMemo(() => {
+    const fromAchievements = unlockedAchievements
+      .map((a) => a.accessoryId)
+      .filter(Boolean);
+    return [...new Set([...fromAchievements, ...purchasedAccessories])];
+  }, [unlockedAchievements, purchasedAccessories]);
+
+  const earnedCoins = useMemo(
+    () =>
+      calculateEarnedCoins({
+        totalItems: roomItems.length,
+        totalCompleted: completedCount,
+        reviewsCount: myVerifiedReviewsCount,
+        unlockedAchievementsCount: unlockedAchievements.length,
+        slimeTaps,
+      }),
+    [
+      roomItems.length,
+      completedCount,
+      myVerifiedReviewsCount,
+      unlockedAchievements.length,
+      slimeTaps,
+    ]
+  );
+
+  const availableCoins = Math.max(0, earnedCoins - spentCoins);
 
   return (
     <>
       <SlimeCursor enabled={slimeCursorEnabled} />
       <CabinScene />
+
+      {session && !isRecovery && (
+        <RoamingSlime
+          enabled={slimeMotion}
+          palette={activePalette}
+          mood={mood}
+          accessory={equippedAccessory}
+          onInteract={handleSlimeTap}
+        />
+      )}
 
       <main className="app-shell">
         <header className="liquid-card topbar">
@@ -568,9 +699,9 @@ export default function App() {
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={() => setActiveView('achievements')}
+                    onClick={() => setActiveView('slime')}
                   >
-                    Logros y Slime
+                    Personalizar Slime ({availableCoins} monedas)
                   </button>
                   <button type="button" className="btn-secondary" onClick={handleSlimeTap}>
                     Mimar al Slime
@@ -634,6 +765,21 @@ export default function App() {
               onMoodChange={setMood}
             />
           </>
+        ) : activeView === 'slime' ? (
+          <SlimeWardrobeView
+            palette={activePalette}
+            mood={mood}
+            slimeMotion={slimeMotion}
+            equippedAccessory={equippedAccessory}
+            inventoryIds={inventoryIds}
+            availableCoins={availableCoins}
+            earnedCoins={earnedCoins}
+            onEquipAccessory={handleEquipAccessory}
+            onBuyShopItem={handleBuyShopItem}
+            onToggleSlimeMotion={handleToggleSlimeMotion}
+            onSlimeTap={handleSlimeTap}
+            onNavigate={setActiveView}
+          />
         ) : activeView === 'stats' || activeView === 'achievements' ? (
           <StatsView
             mode={activeView}
@@ -641,8 +787,6 @@ export default function App() {
             items={roomItems}
             reviewsCount={myVerifiedReviewsCount}
             slimeTaps={slimeTaps}
-            equippedAccessory={equippedAccessory}
-            onEquipAccessory={handleEquipAccessory}
             onNavigate={setActiveView}
           />
         ) : activeView === 'admin' && profile?.role === 'admin' ? (

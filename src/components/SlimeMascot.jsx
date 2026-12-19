@@ -131,9 +131,142 @@ function renderSlimeAccessory(accessory, accentColor) {
         </g>
       );
 
+    case 'scarf':
+      return (
+        <g>
+          <path
+            d="M46 144 Q100 160 154 144 L150 157 Q100 172 50 157 Z"
+            fill="#fb7185"
+            stroke="#ffe4e6"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M124 152 L134 176 L118 179 L112 154 Z"
+            fill="#f43f5e"
+            stroke="#ffe4e6"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </g>
+      );
+
+    case 'sparkle_aura':
+      return (
+        <g fill="#fef08a" stroke="#ffffff" strokeWidth="1">
+          <path d="M36 68 L39 76 L47 79 L39 82 L36 90 L33 82 L25 79 L33 76 Z" />
+          <path d="M164 62 L166 68 L172 70 L166 72 L164 78 L162 72 L156 70 L162 68 Z" />
+          <circle cx="46" cy="144" r="3" />
+          <circle cx="156" cy="140" r="3.5" />
+        </g>
+      );
+
+    case 'flower_crown':
+      return (
+        <g transform="translate(100, 56)">
+          <path d="M-36 8 Q0 -6 36 8" stroke="#4ade80" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+          <circle cx="-26" cy="4" r="6" fill="#f472b6" />
+          <circle cx="-26" cy="4" r="2.2" fill="#fef08a" />
+          <circle cx="0" cy="0" r="7" fill="#ffffff" />
+          <circle cx="0" cy="0" r="2.6" fill="#facc15" />
+          <circle cx="26" cy="4" r="6" fill="#a78bfa" />
+          <circle cx="26" cy="4" r="2.2" fill="#fef08a" />
+        </g>
+      );
+
     default:
       return null;
   }
+}
+
+export function SlimeFigure({
+  palette,
+  mood = 'happy',
+  size = 192,
+  accessory = 'none',
+  flipX = false,
+}) {
+  const uid = useId().replace(/:/g, '');
+  const accent = palette?.accent || '#b68aff';
+  const swatch = palette?.swatch || accent;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 200 200"
+      fill="none"
+      className="slime-svg"
+      style={{
+        background: 'transparent',
+        filter: 'drop-shadow(0 12px 24px rgba(0, 0, 0, 0.34))',
+        transform: flipX ? 'scaleX(-1)' : undefined,
+      }}
+    >
+      <defs>
+        <radialGradient id={`slime-body-${uid}`} cx="36%" cy="28%" r="72%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
+          <stop offset="32%" stopColor={swatch} stopOpacity="0.95" />
+          <stop offset="100%" stopColor={accent} stopOpacity="1" />
+        </radialGradient>
+      </defs>
+
+      {/* Sombra en el suelo */}
+      <ellipse cx="100" cy="176" rx="58" ry="11" fill="rgba(0, 0, 0, 0.28)" />
+
+      {/* Cuerpo gelatinoso principal */}
+      <path
+        d="M42 134 C38 88, 66 52, 100 52 C134 52, 162 88, 158 134 C155 162, 134 172, 100 172 C66 172, 45 162, 42 134 Z"
+        fill={`url(#slime-body-${uid})`}
+        stroke="rgba(255, 255, 255, 0.55)"
+        strokeWidth="2.5"
+      />
+
+      {/* Brillo especular superior */}
+      <path
+        d="M66 74 Q82 62 102 64"
+        stroke="rgba(255, 255, 255, 0.65)"
+        strokeWidth="5"
+        strokeLinecap="round"
+      />
+      <circle cx="58" cy="86" r="3.2" fill="rgba(255, 255, 255, 0.55)" />
+
+      {/* Mofletes */}
+      <ellipse cx="64" cy="126" rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+      <ellipse cx="136" cy="126" rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+
+      {/* Ojos según el estado de ánimo */}
+      {mood === 'sleepy' ? (
+        <>
+          <path d="M70 114 Q78 120 86 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M114 114 Q122 120 130 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
+        </>
+      ) : mood === 'excited' ? (
+        <>
+          <path d="M70 116 L78 108 L86 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M114 116 L122 108 L130 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : (
+        <>
+          <circle cx="78" cy="114" r="6.5" fill="#1e1b2e" />
+          <circle cx="80" cy="111.5" r="2.2" fill="#ffffff" />
+          <circle cx="122" cy="114" r="6.5" fill="#1e1b2e" />
+          <circle cx="124" cy="111.5" r="2.2" fill="#ffffff" />
+        </>
+      )}
+
+      {/* Boquita */}
+      {mood === 'excited' ? (
+        <path d="M92 126 Q100 138 108 126 Z" fill="#1e1b2e" />
+      ) : mood === 'calm' ? (
+        <path d="M94 128 L106 128" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" />
+      ) : (
+        <path d="M92 126 Q100 134 108 126" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" fill="none" />
+      )}
+
+      {/* Accesorio equipado */}
+      {renderSlimeAccessory(accessory, accent)}
+    </svg>
+  );
 }
 
 export default function SlimeMascot({
@@ -144,11 +277,7 @@ export default function SlimeMascot({
   accessory = 'none',
   onInteract,
 }) {
-  const uid = useId().replace(/:/g, '');
   const [squishing, setSquishing] = useState(false);
-
-  const accent = palette?.accent || '#b68aff';
-  const swatch = palette?.swatch || accent;
 
   function handleClick() {
     setSquishing(true);
@@ -178,81 +307,12 @@ export default function SlimeMascot({
           justifyContent: 'center',
         }}
       >
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 200 200"
-          fill="none"
-          className="slime-svg"
-          style={{
-            background: 'transparent',
-            filter: 'drop-shadow(0 12px 24px rgba(0, 0, 0, 0.34))',
-          }}
-        >
-          <defs>
-            <radialGradient id={`slime-body-${uid}`} cx="36%" cy="28%" r="72%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
-              <stop offset="32%" stopColor={swatch} stopOpacity="0.95" />
-              <stop offset="100%" stopColor={accent} stopOpacity="1" />
-            </radialGradient>
-          </defs>
-
-          {/* Sombra en el suelo */}
-          <ellipse cx="100" cy="176" rx="58" ry="11" fill="rgba(0, 0, 0, 0.28)" />
-
-          {/* Cuerpo gelatinoso principal */}
-          <path
-            d="M42 134 C38 88, 66 52, 100 52 C134 52, 162 88, 158 134 C155 162, 134 172, 100 172 C66 172, 45 162, 42 134 Z"
-            fill={`url(#slime-body-${uid})`}
-            stroke="rgba(255, 255, 255, 0.55)"
-            strokeWidth="2.5"
-          />
-
-          {/* Brillo especular superior */}
-          <path
-            d="M66 74 Q82 62 102 64"
-            stroke="rgba(255, 255, 255, 0.65)"
-            strokeWidth="5"
-            strokeLinecap="round"
-          />
-          <circle cx="58" cy="86" r="3.2" fill="rgba(255, 255, 255, 0.55)" />
-
-          {/* Mofletes */}
-          <ellipse cx="64" cy="126" rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
-          <ellipse cx="136" cy="126" rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
-
-          {/* Ojos según el estado de ánimo */}
-          {mood === 'sleepy' ? (
-            <>
-              <path d="M70 114 Q78 120 86 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
-              <path d="M114 114 Q122 120 130 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
-            </>
-          ) : mood === 'excited' ? (
-            <>
-              <path d="M70 116 L78 108 L86 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-              <path d="M114 116 L122 108 L130 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-            </>
-          ) : (
-            <>
-              <circle cx="78" cy="114" r="6.5" fill="#1e1b2e" />
-              <circle cx="80" cy="111.5" r="2.2" fill="#ffffff" />
-              <circle cx="122" cy="114" r="6.5" fill="#1e1b2e" />
-              <circle cx="124" cy="111.5" r="2.2" fill="#ffffff" />
-            </>
-          )}
-
-          {/* Boquita */}
-          {mood === 'excited' ? (
-            <path d="M92 126 Q100 138 108 126 Z" fill="#1e1b2e" />
-          ) : mood === 'calm' ? (
-            <path d="M94 128 L106 128" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" />
-          ) : (
-            <path d="M92 126 Q100 134 108 126" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" fill="none" />
-          )}
-
-          {/* Accesorio equipado */}
-          {renderSlimeAccessory(accessory, accent)}
-        </svg>
+        <SlimeFigure
+          palette={palette}
+          mood={mood}
+          size={size}
+          accessory={accessory}
+        />
       </button>
 
       {message && <div className="slime-bubble">{message}</div>}

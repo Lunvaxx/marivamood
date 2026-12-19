@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import {
   ACHIEVEMENT_CATEGORIES,
   evaluateAchievements,
-  SLIME_ACCESSORIES,
 } from '../lib/achievements.js';
 import { getCategoryLabel } from '../lib/categories.js';
 
@@ -12,8 +11,6 @@ export default function StatsView({
   items,
   reviewsCount = 0,
   slimeTaps = 0,
-  equippedAccessory = 'none',
-  onEquipAccessory,
   onNavigate,
 }) {
   const [selectedAchCat, setSelectedAchCat] = useState('all');
@@ -78,45 +75,33 @@ export default function StatsView({
         ? ACHIEVEMENT_CATEGORIES
         : ACHIEVEMENT_CATEGORIES.filter((c) => c.id === selectedAchCat);
 
-    const activeAccObj =
-      equippedAccessory && equippedAccessory !== 'none'
-        ? SLIME_ACCESSORIES[equippedAccessory]
-        : null;
-
     return (
       <section className="liquid-card panel-card">
         <div className="panel-header-row">
           <div>
             <h2 className="panel-title">
-              Logros y accesorios ({unlockedTotal}/{evaluatedAchievements.length})
+              Logros de la cabaña ({unlockedTotal}/{evaluatedAchievements.length})
             </h2>
             <p className="panel-subtitle">
-              Desbloquea complementos con vuestra actividad y equípalos directamente sobre el Slime.
+              Cada logro desbloqueado suma monedas y envía sus accesorios a tu inventario del Slime.
             </p>
           </div>
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => onNavigate('cabin')}
-          >
-            Volver a la cabaña
-          </button>
-        </div>
-
-        <div className="equipped-banner">
-          <span>
-            Accesorio actual del Slime:{' '}
-            <strong>{activeAccObj ? activeAccObj.label : 'Ninguno (Slime al natural)'}</strong>
-          </span>
-          {activeAccObj && onEquipAccessory && (
+          <div className="hero-actions">
             <button
               type="button"
-              className="mini-btn"
-              onClick={() => onEquipAccessory('none')}
+              className="btn-primary"
+              onClick={() => onNavigate('slime')}
             >
-              Quitar accesorio
+              Ir a Slime y Tienda
             </button>
-          )}
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onNavigate('cabin')}
+            >
+              Volver a la cabaña
+            </button>
+          </div>
         </div>
 
         <div className="filter-pills">
@@ -158,84 +143,65 @@ export default function StatsView({
                 </div>
 
                 <div className="ach-cards-list">
-                  {groupItems.map((ach) => {
-                    const isEquipped =
-                      ach.accessoryId && equippedAccessory === ach.accessoryId;
+                  {groupItems.map((ach) => (
+                    <article
+                      key={ach.id}
+                      className={`ach-card ${ach.unlocked ? 'is-unlocked' : ''}`}
+                    >
+                      <div className="ach-lock-box" aria-hidden="true">
+                        {ach.unlocked ? (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                            <path
+                              d="M12 3L14.7 8.5L20.8 9.4L16.4 13.7L17.4 19.8L12 16.9L6.6 19.8L7.6 13.7L3.2 9.4L9.3 8.5L12 3Z"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        ) : (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                            <rect
+                              x="5"
+                              y="11"
+                              width="14"
+                              height="10"
+                              rx="2.5"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                            />
+                            <path
+                              d="M8 11V7.5C8 5.3 9.8 3.5 12 3.5C14.2 3.5 16 5.3 16 7.5V11"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        )}
+                      </div>
 
-                    return (
-                      <article
-                        key={ach.id}
-                        className={`ach-card ${ach.unlocked ? 'is-unlocked' : ''}`}
-                      >
-                        <div className="ach-lock-box" aria-hidden="true">
-                          {ach.unlocked ? (
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                              <path
-                                d="M12 3L14.7 8.5L20.8 9.4L16.4 13.7L17.4 19.8L12 16.9L6.6 19.8L7.6 13.7L3.2 9.4L9.3 8.5L12 3Z"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                strokeLinejoin="round"
-                              />
-                            </svg>
-                          ) : (
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                              <rect
-                                x="5"
-                                y="11"
-                                width="14"
-                                height="10"
-                                rx="2.5"
-                                stroke="currentColor"
-                                strokeWidth="1.9"
-                              />
-                              <path
-                                d="M8 11V7.5C8 5.3 9.8 3.5 12 3.5C14.2 3.5 16 5.3 16 7.5V11"
-                                stroke="currentColor"
-                                strokeWidth="1.9"
-                                strokeLinecap="round"
-                              />
-                            </svg>
-                          )}
+                      <div className="ach-card-body">
+                        <div className="ach-card-top">
+                          <div>
+                            <div className="ach-card-title">{ach.title}</div>
+                            <div className="ach-card-desc">{ach.desc}</div>
+                          </div>
+                          <span className="ach-reward-pill">{ach.reward}</span>
                         </div>
 
-                        <div className="ach-card-body">
-                          <div className="ach-card-top">
-                            <div>
-                              <div className="ach-card-title">{ach.title}</div>
-                              <div className="ach-card-desc">{ach.desc}</div>
-                            </div>
-
-                            <div className="ach-card-actions">
-                              <span className="ach-reward-pill">{ach.reward}</span>
-                              {ach.unlocked && ach.accessoryId && onEquipAccessory && (
-                                <button
-                                  type="button"
-                                  className={`mini-btn ${isEquipped ? 'is-equipped-btn' : ''}`}
-                                  onClick={() =>
-                                    onEquipAccessory(isEquipped ? 'none' : ach.accessoryId)
-                                  }
-                                >
-                                  {isEquipped ? 'Equipado' : 'Equipar'}
-                                </button>
-                              )}
-                            </div>
+                        <div className="ach-progress-row">
+                          <div className="progress-track ach-track">
+                            <div
+                              className="progress-fill"
+                              style={{ width: `${ach.pct}%` }}
+                            />
                           </div>
-
-                          <div className="ach-progress-row">
-                            <div className="progress-track ach-track">
-                              <div
-                                className="progress-fill"
-                                style={{ width: `${ach.pct}%` }}
-                              />
-                            </div>
-                            <span className="ach-fraction">
-                              {ach.current}/{ach.target}
-                            </span>
-                          </div>
+                          <span className="ach-fraction">
+                            {ach.current}/{ach.target}
+                          </span>
                         </div>
-                      </article>
-                    );
-                  })}
+                      </div>
+                    </article>
+                  ))}
                 </div>
               </div>
             );
