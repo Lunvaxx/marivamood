@@ -74,6 +74,23 @@ function extractMessageText(data) {
   return '';
 }
 
+function extractProviderErrorReason(bodyText) {
+  if (!bodyText) return '';
+  try {
+    const parsed = JSON.parse(bodyText);
+    const errObj = Array.isArray(parsed) ? parsed[0]?.error : parsed?.error;
+    const msg = errObj?.message || parsed?.message;
+    if (typeof msg === 'string' && msg.trim()) {
+      return sanitizeText(msg, 120);
+    }
+  } catch {
+    if (bodyText.includes('<html') || bodyText.includes('Not Found')) {
+      return 'Ruta URL no encontrada (debe acabar en /chat/completions)';
+    }
+  }
+  return '';
+}
+
 function extractJsonObject(rawText, providerName) {
   if (!rawText || typeof rawText !== 'string') {
     const err = new Error('AI_EMPTY_RESPONSE');
@@ -216,7 +233,10 @@ export async function callAiJson({
         return { data: result, provider: provider.name };
       } catch (err) {
         lastError = err;
-        attemptsLog.push(`${provider.name}:${err.message}`);
+        const reason = extractProviderErrorReason(err.body);
+        attemptsLog.push(
+          reason ? `${provider.name}:${err.message} [${reason}]` : `${provider.name}:${err.message}`
+        );
 
         if (err.status === 400 && useJsonMode) {
           useJsonMode = false;
