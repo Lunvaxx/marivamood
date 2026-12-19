@@ -71,6 +71,9 @@ function buildSmoothPoints(rawPoints) {
   return smooth;
 }
 
+const POINTER_PATH =
+  'M3.6 4.7 L5.2 19.7 Q5.4 21.1 6.7 20.3 L10.3 18.0 Q11.0 17.5 11.8 17.4 L17.6 16.5 Q19.0 16.3 18.0 15.2 L4.8 3.7 Q3.5 2.7 3.6 4.7 Z';
+
 export default function SlimeCursor({ enabled = true }) {
   const uid = useId().replace(/:/g, '');
   const canvasRef = useRef(null);
@@ -329,36 +332,37 @@ export default function SlimeCursor({ enabled = true }) {
           willChange: 'transform',
         }}
       >
-        <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+        <svg width="26" height="26" viewBox="0 0 26 26" fill="none">
           <defs>
             <linearGradient
               id={`cursor-grad-${uid}`}
               x1="3"
               y1="3"
-              x2="20"
-              y2="23"
+              x2="18"
+              y2="20"
               gradientUnits="userSpaceOnUse"
             >
               <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-              <stop offset="38%" stopColor="var(--accent, #7ec472)" />
+              <stop offset="40%" stopColor="var(--accent, #7ec472)" />
               <stop offset="100%" stopColor="var(--accent, #4e9e45)" />
             </linearGradient>
           </defs>
 
           <path
-            d="M4.7 5.3 L4.7 23 C4.7 24.1 6 24.7 6.8 23.9 L10.8 20.1 L14.1 26.4 C14.6 27.3 15.7 27.6 16.6 27.1 C17.5 26.6 17.8 25.5 17.3 24.6 L14 18.3 L19.6 18.3 C20.7 18.3 21.3 17 20.5 16.2 L6.8 4.6 C5.9 3.9 4.7 4.4 4.7 5.3 Z"
+            d={POINTER_PATH}
+            transform="translate(1.2, 1.7)"
             fill="rgba(0, 0, 0, 0.28)"
           />
 
           <path
-            d="M3.5 3.5 L3.5 21.2 C3.5 22.3 4.8 22.9 5.6 22.1 L9.6 18.3 L12.9 24.6 C13.4 25.5 14.5 25.8 15.4 25.3 C16.3 24.8 16.6 23.7 16.1 22.8 L12.8 16.5 L18.4 16.5 C19.5 16.5 20.1 15.2 19.3 14.4 L5.6 2.8 C4.7 2.1 3.5 2.6 3.5 3.5 Z"
+            d={POINTER_PATH}
             fill={`url(#cursor-grad-${uid})`}
             stroke="#ffffff"
             strokeWidth="1.7"
             strokeLinejoin="round"
           />
 
-          <circle cx="8.3" cy="11.2" r="1.7" fill="#ffffff" fillOpacity="0.85" />
+          <circle cx="8.6" cy="13.1" r="1.65" fill="#ffffff" fillOpacity="0.85" />
         </svg>
       </div>
     </>
