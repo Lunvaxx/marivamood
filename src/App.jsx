@@ -89,7 +89,7 @@ export default function App() {
   const [, setSlimeTaps] = useState(() => getSlimeTaps());
   const [dailyPetDays, setDailyPetDays] = useState(() => getStoredDailyPetDays('default'));
   const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
-  const [followCursor, setFollowCursor] = useState(() => getInitialFollowPref());
+  const [followCursor] = useState(() => getInitialFollowPref());
   const [equippedAccessory, setEquippedAccessory] = useState(() =>
     getStoredAccessory('default')
   );
@@ -399,7 +399,7 @@ export default function App() {
     );
   }, []);
 
-  const { partnerOnline, liveNotice, dismissLiveNotice } = useRoomRealtime({
+  const { liveNotice, dismissLiveNotice } = useRoomRealtime({
     roomId: !isRecovery ? activeRoomId : '',
     userId: !isRecovery ? userId : '',
     onItemUpsert: handleRealtimeItemUpsert,
@@ -488,28 +488,6 @@ export default function App() {
         .from('rooms')
         .update({ slime_accessory: cleanId })
         .eq('id', activeRoomId);
-    }
-  }
-
-  async function handleToggleSlimeMotion(nextMotion) {
-    setSlimeMotion(nextMotion);
-    if (supabase && activeRoomId) {
-      setRooms((prev) =>
-        prev.map((r) => (r.id === activeRoomId ? { ...r, slime_motion: nextMotion } : r))
-      );
-      await supabase
-        .from('rooms')
-        .update({ slime_motion: nextMotion })
-        .eq('id', activeRoomId);
-    }
-  }
-
-  function handleToggleFollowCursor(nextFollow) {
-    setFollowCursor(nextFollow);
-    try {
-      localStorage.setItem(FOLLOW_CURSOR_KEY, nextFollow ? 'on' : 'off');
-    } catch {
-      // Ignoramos si el almacenamiento está restringido
     }
   }
 
@@ -749,25 +727,6 @@ export default function App() {
               <span className="brand-dot" />
               <span className="brand-title">Mariva Mood</span>
             </button>
-
-            {session && !isRecovery && activeRoom && (
-              <>
-                <span className="brand-badge">
-                  {activeRoom.name} {activeRoom.is_pro ? '· Pro' : ''}
-                </span>
-                <span
-                  className={`presence-pill ${partnerOnline ? 'is-online' : ''}`}
-                  title={
-                    partnerOnline
-                      ? 'Ambas estáis conectadas en esta sala ahora mismo'
-                      : 'Sincronización en vivo activa'
-                  }
-                >
-                  <span className="presence-dot" />
-                  {partnerOnline ? 'En línea contigo' : 'En vivo'}
-                </span>
-              </>
-            )}
           </div>
 
           {session && !isRecovery && (
@@ -970,8 +929,6 @@ export default function App() {
           <SlimeWardrobeView
             palette={activePalette}
             mood={mood}
-            slimeMotion={slimeMotion}
-            followCursor={followCursor}
             equippedAccessory={equippedAccessory}
             inventoryIds={inventoryIds}
             availableCoins={availableCoins}
@@ -979,8 +936,6 @@ export default function App() {
             pettedToday={pettedToday}
             onEquipAccessory={handleEquipAccessory}
             onBuyShopItem={handleBuyShopItem}
-            onToggleSlimeMotion={handleToggleSlimeMotion}
-            onToggleFollowCursor={handleToggleFollowCursor}
             onSlimeTap={handleSlimeTap}
             onNavigate={setActiveView}
           />
@@ -1009,12 +964,10 @@ export default function App() {
             profile={profile}
             paletteId={paletteId}
             themeMode={themeMode}
-            slimeMood={mood}
             slimeCursorEnabled={slimeCursorEnabled}
             manifestState={manifestState}
             onSelectPalette={handleSelectPalette}
             onSelectMode={handleSelectMode}
-            onSlimeMoodChange={setMood}
             onToggleSlimeCursor={handleToggleSlimeCursor}
             onCheckManifest={handleCheckManifest}
             onProfileUpdated={(updated) => setProfile(updated)}
