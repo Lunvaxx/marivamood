@@ -185,6 +185,7 @@ export function SlimeFigure({
   accessory = 'none',
   flipX = false,
   isGrabbed = false,
+  questionTail = false,
   lookOffset = { x: 0, y: 0 },
 }) {
   const uid = useId().replace(/:/g, '');
@@ -192,7 +193,6 @@ export function SlimeFigure({
   const swatch = palette?.swatch || accent;
   const activeMood = isGrabbed ? 'excited' : mood;
 
-  // Rango ampliado para que el seguimiento de mirada se distinga claramente incluso en tamaño pequeño
   const rawX = Math.max(-11, Math.min(11, Number(lookOffset?.x) || 0));
   const rawY = Math.max(-8, Math.min(8, Number(lookOffset?.y) || 0));
   const eyeX = flipX ? -rawX : rawX;
@@ -233,6 +233,39 @@ export function SlimeFigure({
         style={{ transition: 'all 180ms ease' }}
       />
 
+      {/* Interrogación gelatinosa formada con su propio cuerpo */}
+      {questionTail && (
+        <g className="slime-question-tail">
+          {/* Gancho superior del signo de interrogación */}
+          <path
+            d="M153 56 C152 46, 163 41, 173 36 C187 28, 188 11, 170 9 C155 7, 143 16, 146 27 C148 33, 156 32, 157 26 C158 20, 164 18, 169 19 C174 20, 173 27, 164 32 C153 37, 144 44, 146 56 Z"
+            fill={`url(#slime-body-${uid})`}
+            stroke="rgba(255, 255, 255, 0.62)"
+            strokeWidth="2.2"
+            strokeLinejoin="round"
+          />
+          {/* Brillo líquido en el arco de la interrogación */}
+          <path
+            d="M157 14 Q168 12 176 18"
+            stroke="rgba(255, 255, 255, 0.72)"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <circle cx="176" cy="25" r="2.1" fill="rgba(255, 255, 255, 0.65)" />
+
+          {/* Bolita inferior del signo unida a la cabeza */}
+          <circle
+            cx="149"
+            cy="66"
+            r="9"
+            fill={`url(#slime-body-${uid})`}
+            stroke="rgba(255, 255, 255, 0.62)"
+            strokeWidth="2.2"
+          />
+          <circle cx="146.5" cy="63" r="2.4" fill="rgba(255, 255, 255, 0.72)" />
+        </g>
+      )}
+
       {/* Cuerpo gelatinoso principal */}
       <path
         d="M42 134 C38 88, 66 52, 100 52 C134 52, 162 88, 158 134 C155 162, 134 172, 100 172 C66 172, 45 162, 42 134 Z"
@@ -255,7 +288,24 @@ export function SlimeFigure({
       <ellipse cx={136 + faceX} cy={126 + faceY} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
 
       {/* Ojos según el estado de ánimo */}
-      {activeMood === 'sleepy' ? (
+      {activeMood === 'thinking' ? (
+        <>
+          <path
+            d={`M${68 + eyeX * 0.5} ${109 + eyeY * 0.5} L${84 + eyeX * 0.5} ${114 + eyeY * 0.5} L${68 + eyeX * 0.5} ${119 + eyeY * 0.5}`}
+            stroke="#1e1b2e"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M${132 + eyeX * 0.5} ${109 + eyeY * 0.5} L${116 + eyeX * 0.5} ${114 + eyeY * 0.5} L${132 + eyeX * 0.5} ${119 + eyeY * 0.5}`}
+            stroke="#1e1b2e"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      ) : activeMood === 'sleepy' ? (
         <>
           <path
             d={`M${70 + eyeX * 0.7} ${114 + eyeY * 0.7} Q${78 + eyeX * 0.7} ${120 + eyeY * 0.7} ${86 + eyeX * 0.7} ${114 + eyeY * 0.7}`}
@@ -297,7 +347,15 @@ export function SlimeFigure({
       )}
 
       {/* Boquita */}
-      {activeMood === 'excited' ? (
+      {activeMood === 'thinking' ? (
+        <path
+          d={`M${93 + faceX * 0.8} ${128 + faceY * 0.8} Q${100 + faceX * 0.8} ${124 + faceY * 0.8} ${107 + faceX * 0.8} ${128 + faceY * 0.8}`}
+          stroke="#1e1b2e"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+          fill="none"
+        />
+      ) : activeMood === 'excited' ? (
         <path
           d={`M${92 + faceX * 0.8} ${126 + faceY * 0.8} Q${100 + faceX * 0.8} ${138 + faceY * 0.8} ${108 + faceX * 0.8} ${126 + faceY * 0.8} Z`}
           fill="#1e1b2e"
@@ -331,6 +389,7 @@ export default function SlimeMascot({
   message = '',
   size = 192,
   accessory = 'none',
+  questionTail = false,
   lookOffset,
   onInteract,
 }) {
@@ -369,6 +428,7 @@ export default function SlimeMascot({
           mood={mood}
           size={size}
           accessory={accessory}
+          questionTail={questionTail}
           lookOffset={lookOffset}
         />
       </button>

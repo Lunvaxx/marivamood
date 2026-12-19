@@ -3010,3 +3010,224 @@ html.has-slime-cursor * {
     gap: 6px;
   }
 }
+
+/* ---------- Asistente IA flotante del Slime (esquina inferior derecha) ---------- */
+.ai-slime-dock {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 108;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.ai-slime-trigger {
+  position: relative;
+  pointer-events: auto;
+  background: transparent;
+  border: none;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 200ms ease;
+}
+
+.ai-slime-trigger:hover {
+  transform: translateY(-3px) scale(1.04);
+}
+
+.ai-slime-trigger:active {
+  transform: scale(0.96, 1.04);
+}
+
+.ai-slime-tag {
+  position: absolute;
+  right: calc(100% + 6px);
+  bottom: 24px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transform: translateX(6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+  pointer-events: none;
+}
+
+.ai-slime-trigger:hover .ai-slime-tag {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.ai-dock-window {
+  pointer-events: auto;
+  width: min(390px, calc(100vw - 32px));
+  max-height: min(500px, calc(100vh - 130px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.44);
+}
+
+.ai-dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--glass-border);
+}
+
+.ai-dock-header-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-dock-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ai-dock-subtitle {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.ai-dock-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-dock-messages {
+  flex: 1;
+  min-height: 160px;
+  max-height: 270px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 4px;
+}
+
+.ai-dock-msg {
+  max-width: 88%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  font-size: 0.83rem;
+  line-height: 1.42;
+}
+
+.ai-dock-msg.is-assistant {
+  align-self: flex-start;
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+}
+
+.ai-dock-msg.is-user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.ai-dock-msg-text {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.ai-dock-suggestions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.ai-dock-suggestion-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+}
+
+.ai-dock-suggestion-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-dock-suggestion-meta {
+  font-size: 0.68rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ai-dock-suggestion-title {
+  font-size: 0.8rem;
+  color: var(--text-main);
+}
+
+.ai-dock-suggestion-desc {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.ai-dock-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.ai-dock-chips .chip {
+  white-space: nowrap;
+  font-size: 0.72rem;
+  padding: 4px 9px;
+}
+
+.ai-dock-form {
+  display: flex;
+  gap: 6px;
+}
+
+.ai-dock-form .text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 11px;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 560px) {
+  .ai-slime-dock {
+    right: 12px;
+    bottom: 12px;
+  }
+
+  .ai-dock-window {
+    width: calc(100vw - 24px);
+    max-height: 70vh;
+  }
+}
+

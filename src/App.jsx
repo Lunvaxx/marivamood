@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AdminPanel from './components/AdminPanel.jsx';
-import AiProbe from './components/AiProbe.jsx';
+import AiSlimeDock from './components/AiSlimeDock.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CabinScene from './components/CabinScene.jsx';
 import QuickDeciderModal from './components/QuickDeciderModal.jsx';
@@ -642,6 +642,16 @@ export default function App() {
       )}
 
       {session && !isRecovery && (
+        <AiSlimeDock
+          activeRoom={activeRoom}
+          roomItems={roomItems}
+          activePalette={activePalette}
+          onItemAdded={handleItemAdded}
+          onMoodChange={setMood}
+        />
+      )}
+
+      {session && !isRecovery && (
         <QuickDeciderModal
           isOpen={deciderOpen}
           onClose={() => setDeciderOpen(false)}
@@ -847,37 +857,28 @@ export default function App() {
             />
           </>
         ) : activeView === 'library' ? (
-          <>
-            <div className="bento-grid">
-              <SearchProbe
-                activeRoom={activeRoom}
-                onItemAdded={handleItemAdded}
-                onMoodChange={setMood}
-              />
-
-              <RoomItemsPanel
-                activeRoom={activeRoom}
-                items={roomItems}
-                reviews={roomReviews}
-                currentUserId={userId}
-                loading={itemsLoading}
-                errorText={itemsError}
-                onRefreshItems={() => loadRoomItems(activeRoomId)}
-                onItemAdded={handleItemAdded}
-                onItemUpdated={handleItemUpdated}
-                onItemRemoved={handleItemRemoved}
-                onReviewSaved={handleReviewSaved}
-                onMoodChange={setMood}
-              />
-            </div>
-
-            <AiProbe
+          <div className="bento-grid">
+            <SearchProbe
               activeRoom={activeRoom}
-              roomItems={roomItems}
               onItemAdded={handleItemAdded}
               onMoodChange={setMood}
             />
-          </>
+
+            <RoomItemsPanel
+              activeRoom={activeRoom}
+              items={roomItems}
+              reviews={roomReviews}
+              currentUserId={userId}
+              loading={itemsLoading}
+              errorText={itemsError}
+              onRefreshItems={() => loadRoomItems(activeRoomId)}
+              onItemAdded={handleItemAdded}
+              onItemUpdated={handleItemUpdated}
+              onItemRemoved={handleItemRemoved}
+              onReviewSaved={handleReviewSaved}
+              onMoodChange={setMood}
+            />
+          </div>
         ) : activeView === 'slime' ? (
           <SlimeWardrobeView
             palette={activePalette}
