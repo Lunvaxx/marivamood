@@ -12,7 +12,7 @@ const QUICK_PROMPTS = [
 const INITIAL_MESSAGE = {
   id: 'welcome',
   role: 'assistant',
-  text: '¡Hola! Pregúntame lo que quieras: puedo recomendarte pelis, series o planes según vuestra sala y añadirlos con un clic.',
+  text: '¡Hola! Pregúntame lo que quieras: puedo elegir entre vuestras pendientes, recomendar pelis, series o planes nuevos, o adivinar un título que no recuerdes.',
   suggestions: [],
 };
 
@@ -27,6 +27,59 @@ function getCategoryLabel(cat) {
   if (cat === 'movie') return 'Película';
   if (cat === 'series') return 'Serie';
   return 'Plan';
+}
+
+function detectAiTask(question, hasPendingItems) {
+  const q = question.toLowerCase();
+
+  if (
+    q.includes('no me acuerdo') ||
+    q.includes('no recuerdo') ||
+    q.includes('cómo se llama') ||
+    q.includes('como se llama') ||
+    q.includes('peli donde') ||
+    q.includes('serie donde') ||
+    q.includes('va de un') ||
+    q.includes('trata de un')
+  ) {
+    return 'guess_title';
+  }
+
+  if (
+    hasPendingItems &&
+    (q.includes('qué vemos hoy') ||
+      q.includes('que vemos hoy') ||
+      q.includes('nuestra lista') ||
+      q.includes('pendiente') ||
+      q.includes('de la sala') ||
+      q.includes('qué tenemos') ||
+      q.includes('que tenemos'))
+  ) {
+    return 'mood_search';
+  }
+
+  return 'draft_list';
+}
+
+function formatApiError(code, retryAfter) {
+  switch (code) {
+    case 'NOT_AUTHENTICATED':
+      return 'Tu sesión ha caducado. Recarga la página para volver a conectar con el Slime.';
+    case 'NOT_ROOM_MEMBER':
+      return 'Selecciona primero una sala en la Cabaña para que pueda ayudarte.';
+    case 'RATE_LIMITED':
+      return retryAfter
+        ? `Voy un poco rápido, dame ${retryAfter} segundos y vuelve a preguntarme.`
+        : 'Has hecho muchas preguntas seguidas. Espera unos segundos e inténtalo de nuevo.';
+    case 'AI_RATE_LIMITED':
+      return 'El servicio de IA está saturado ahora mismo. Prueba de nuevo en un minuto.';
+    case 'AI_NOT_CONFIGURED':
+      return 'Falta configurar la clave de IA en Vercel para activar las respuestas.';
+    case 'INPUT_TOO_SHORT':
+      return 'Cuéntame un poquito más para poder darte buenas ideas.';
+    default:
+      return `No pude conectar ahora mismo (${code || 'error de red'}). Inténtalo de nuevo en un momento.`;
+  }
 }
 
 export default function AiSlimeDock({
@@ -53,6 +106,31 @@ export default function AiSlimeDock({
     }
   }, [isOpen, messages, loading]);
 
+  async function callAiTask(token, task, text) {
+    const res = await fetch('/api/ai', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        task,
+        room_id: activeRoom.id,
+        text,
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      const err = new Error(data?.error || `HTTP_${res.status}`);
+      err.code = data?.error || `HTTP_${res.status}`;
+      err.retryAfter = data?.retry_after_seconds;
+      throw err;
+    }
+
+    return data;
+  }
+
   async function sendQuestion(rawQuestion) {
     const question = String(rawQuestion || '').trim();
     if (!question || loading) return;
@@ -64,9 +142,22 @@ export default function AiSlimeDock({
       suggestions: [],
     };
 
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
+    setMessages((prev) => [...prev, userMsg]);
     setInputText('');
+
+    if (!activeRoom?.id) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `noroom_${Date.now()}`,
+          role: 'assistant',
+          text: 'Primero crea o selecciona una sala en la Cabaña para que pueda revisar vuestra lista y sugeriros ideas.',
+          suggestions: [],
+        },
+      ]);
+      return;
+    }
+
     setLoading(true);
     if (onMoodChange) onMoodChange('thinking');
 
@@ -77,71 +168,100 @@ export default function AiSlimeDock({
         token = sessionData?.session?.access_token || '';
       }
 
-      const compactItems = roomItems.slice(0, 40).map((item) => ({
-        title: item.title,
-        category: item.category,
-        status: item.status,
-        year: item.year,
-        duration_minutes: item.duration_minutes,
-      }));
-
-      const headers = { 'Content-Type': 'application/json' };
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
+      if (!token) {
+        throw Object.assign(new Error('NOT_AUTHENTICATED'), { code: 'NOT_AUTHENTICATED' });
       }
 
-      const res = await fetch('/api/ai', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          prompt: question,
-          message: question,
-          query: question,
-          roomId: activeRoom?.id || '',
-          room_id: activeRoom?.id || '',
-          roomName: activeRoom?.name || '',
-          roomItems: compactItems,
-          history: nextHistory.slice(-8).map((m) => ({
-            role: m.role,
-            content: m.text,
-          })),
-        }),
-      });
+      const pendingItems = roomItems.filter(
+        (item) => item.status === 'pending' || item.status === 'in_progress'
+      );
+      let chosenTask = detectAiTask(question, pendingItems.length > 0);
+      let response = await callAiTask(token, chosenTask, question);
+      let result = response?.result || {};
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data?.error || data?.message || `Error HTTP ${res.status}`);
+      // Si buscó en la lista pendiente pero no encontró coincidencias, pedimos ideas nuevas
+      if (
+        chosenTask === 'mood_search' &&
+        result.valido !== false &&
+        (!Array.isArray(result.matches) || result.matches.length === 0)
+      ) {
+        chosenTask = 'draft_list';
+        response = await callAiTask(token, chosenTask, question);
+        result = response?.result || {};
       }
 
-      const replyText =
-        data?.reply ||
-        data?.answer ||
-        data?.text ||
-        data?.message ||
-        data?.response ||
-        data?.output ||
-        (typeof data === 'string' ? data : 'Aquí tienes algunas ideas para vuestra sala:');
+      if (result.valido === false) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `inv_${Date.now()}`,
+            role: 'assistant',
+            text: result.motivo || 'Solo puedo ayudarte con películas, series, planes y ocio.',
+            suggestions: [],
+          },
+        ]);
+        if (onMoodChange) onMoodChange('calm');
+        return;
+      }
 
-      const rawSuggestions = Array.isArray(data?.suggestions)
-        ? data.suggestions
-        : Array.isArray(data?.recommendations)
-          ? data.recommendations
-          : Array.isArray(data?.items)
-            ? data.items
-            : Array.isArray(data?.results)
-              ? data.results
-              : [];
+      let replyText = '';
+      let suggestions = [];
 
-      const cleanSuggestions = rawSuggestions
-        .filter((s) => s && (s.title || s.name))
-        .map((s) => ({
-          title: String(s.title || s.name).trim(),
-          category: normalizeCategory(s.category || s.type),
-          year: s.year ? Number(s.year) : null,
-          duration_minutes: s.duration_minutes ? Number(s.duration_minutes) : null,
-          synopsis: s.synopsis || s.reason || s.description || '',
-          primary_link: s.primary_link || s.link || s.url || '',
-        }));
+      if (chosenTask === 'mood_search') {
+        const matches = Array.isArray(result.matches) ? result.matches : [];
+        replyText = result.mood_label
+          ? `De vuestras pendientes, esto encaja con «${result.mood_label}»:`
+          : 'De vuestra lista pendiente, os recomiendo empezar por aquí:';
+
+        suggestions = matches
+          .map((m) => {
+            const existing = roomItems.find((ri) => ri.id === m.item_id);
+            const title = m.title || existing?.title || '';
+            if (!title) return null;
+            return {
+              title,
+              category: normalizeCategory(m.category || existing?.category),
+              year: m.year ?? existing?.year ?? null,
+              duration_minutes: existing?.duration_minutes ?? null,
+              synopsis: m.reason || existing?.synopsis || '',
+              inRoomAlready: true,
+            };
+          })
+          .filter(Boolean);
+      } else if (chosenTask === 'guess_title') {
+        const guesses = Array.isArray(result.guesses) ? result.guesses : [];
+        replyText =
+          guesses.length > 0
+            ? 'Por lo que recuerdas, creo que puede ser alguno de estos títulos:'
+            : 'No encontré ningún título claro con esas pistas.';
+
+        suggestions = guesses
+          .filter((g) => g && g.title)
+          .map((g) => ({
+            title: String(g.title).trim(),
+            category: normalizeCategory(g.category),
+            year: g.year ? Number(g.year) : null,
+            duration_minutes: null,
+            synopsis: g.reason || '',
+            inRoomAlready: false,
+          }));
+      } else {
+        const list = Array.isArray(result.items) ? result.items : [];
+        replyText = result.list_title
+          ? `${result.list_title}:`
+          : 'Aquí tienes unas cuantas ideas para vuestra sala:';
+
+        suggestions = list
+          .filter((item) => item && item.title)
+          .map((item) => ({
+            title: String(item.title).trim(),
+            category: normalizeCategory(item.category),
+            year: item.year ? Number(item.year) : null,
+            duration_minutes: null,
+            synopsis: item.note || '',
+            inRoomAlready: false,
+          }));
+      }
 
       setMessages((prev) => [
         ...prev,
@@ -149,21 +269,21 @@ export default function AiSlimeDock({
           id: `a_${Date.now()}`,
           role: 'assistant',
           text: replyText,
-          suggestions: cleanSuggestions,
+          suggestions,
         },
       ]);
 
       if (onMoodChange) onMoodChange('excited');
     } catch (err) {
+      const code = err?.code || err?.message || '';
       setMessages((prev) => [
         ...prev,
         {
           id: `err_${Date.now()}`,
           role: 'assistant',
-          text:
-            err?.message?.includes('404')
-              ? 'El asistente IA responde en producción (Vercel). Si estás en local, pruébalo tras subir los cambios.'
-              : `No pude conectar ahora mismo (${err?.message || 'error de red'}). Inténtalo de nuevo en un momento.`,
+          text: code.includes('404')
+            ? 'El Slime Maestro responde en producción (Vercel). Si estás en local, pruébalo tras subir los cambios.'
+            : formatApiError(code, err?.retryAfter),
           suggestions: [],
         },
       ]);
@@ -188,7 +308,6 @@ export default function AiSlimeDock({
         year: suggestion.year || null,
         duration_minutes: suggestion.duration_minutes || null,
         synopsis: suggestion.synopsis || null,
-        primary_link: suggestion.primary_link || null,
         status: 'pending',
         added_by: currentUserId,
       };
@@ -205,7 +324,7 @@ export default function AiSlimeDock({
       if (onItemAdded && data) onItemAdded(data);
       if (onMoodChange) onMoodChange('excited');
     } catch {
-      // Si falla la inserción no rompemos el flujo del chat
+      // Si falla la inserción no interrumpimos la conversación
     } finally {
       setAddingTitle('');
     }
@@ -268,7 +387,8 @@ export default function AiSlimeDock({
                   <div className="ai-dock-suggestions">
                     {msg.suggestions.map((sug, idx) => {
                       const alreadyAdded = Boolean(
-                        addedTitles[sug.title] ||
+                        sug.inRoomAlready ||
+                          addedTitles[sug.title] ||
                           roomItems.some(
                             (ri) => ri.title?.toLowerCase() === sug.title.toLowerCase()
                           )
