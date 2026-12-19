@@ -71,6 +71,12 @@ export default function AiSlimeDock({
     if (onMoodChange) onMoodChange('thinking');
 
     try {
+      let token = '';
+      if (supabase) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        token = sessionData?.session?.access_token || '';
+      }
+
       const compactItems = roomItems.slice(0, 40).map((item) => ({
         title: item.title,
         category: item.category,
@@ -79,13 +85,20 @@ export default function AiSlimeDock({
         duration_minutes: item.duration_minutes,
       }));
 
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+
       const res = await fetch('/api/ai', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           prompt: question,
           message: question,
           query: question,
+          roomId: activeRoom?.id || '',
+          room_id: activeRoom?.id || '',
           roomName: activeRoom?.name || '',
           roomItems: compactItems,
           history: nextHistory.slice(-8).map((m) => ({
@@ -105,25 +118,29 @@ export default function AiSlimeDock({
         data?.answer ||
         data?.text ||
         data?.message ||
+        data?.response ||
+        data?.output ||
         (typeof data === 'string' ? data : 'Aquí tienes algunas ideas para vuestra sala:');
 
       const rawSuggestions = Array.isArray(data?.suggestions)
-        ? data?.suggestions
+        ? data.suggestions
         : Array.isArray(data?.recommendations)
-          ? data?.recommendations
+          ? data.recommendations
           : Array.isArray(data?.items)
-            ? data?.items
-            : [];
+            ? data.items
+            : Array.isArray(data?.results)
+              ? data.results
+              : [];
 
       const cleanSuggestions = rawSuggestions
-        .filter((s) => s && s.title)
+        .filter((s) => s && (s.title || s.name))
         .map((s) => ({
-          title: String(s.title).trim(),
-          category: normalizeCategory(s.category),
+          title: String(s.title || s.name).trim(),
+          category: normalizeCategory(s.category || s.type),
           year: s.year ? Number(s.year) : null,
           duration_minutes: s.duration_minutes ? Number(s.duration_minutes) : null,
           synopsis: s.synopsis || s.reason || s.description || '',
-          primary_link: s.primary_link || s.link || '',
+          primary_link: s.primary_link || s.link || s.url || '',
         }));
 
       setMessages((prev) => [
