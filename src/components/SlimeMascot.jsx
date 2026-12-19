@@ -1,397 +1,340 @@
-import { useEffect, useRef, useState } from 'react';
-import { SlimeFigure } from './SlimeMascot.jsx';
+import { useId, useState } from 'react';
 
-const ROAM_QUOTES = [
-  'Dando una vuelta por la cabaña…',
-  '¡Qué calentita está la fogata!',
-  '¿Apuntamos una peli nueva?',
-  '¡Boing! Qué buen paseo.',
-  'Siempre vigilando vuestra lista.',
-];
+function renderSlimeAccessory(accessory, accentColor) {
+  switch (accessory) {
+    case 'bow':
+      return (
+        <g transform="translate(132, 54) rotate(18)">
+          <path d="M0 0 L-16 -10 Q-20 0 -16 10 Z" fill="#ff7aa8" stroke="#fff" strokeWidth="1.5" />
+          <path d="M0 0 L16 -10 Q20 0 16 10 Z" fill="#ff7aa8" stroke="#fff" strokeWidth="1.5" />
+          <circle cx="0" cy="0" r="4.5" fill="#ffd1e2" stroke="#fff" strokeWidth="1.4" />
+        </g>
+      );
 
-const DROP_QUOTES = [
-  '¡Wiii, qué paseo por los aires!',
-  '¡Boing! Aquí me quedo un ratito.',
-  '¡Qué buenas vistas desde aquí!',
-  '¡Aterrizaje gelatinoso!',
-];
+    case 'sprout':
+      return (
+        <g transform="translate(100, 44)">
+          <path d="M0 10 Q-2 -4 0 -14" stroke="#6ee7b7" strokeWidth="3.2" strokeLinecap="round" fill="none" />
+          <path d="M0 -8 Q-14 -18 -18 -6 Q-10 -1 0 -8 Z" fill="#34d399" stroke="#ecfdf5" strokeWidth="1.3" />
+          <path d="M0 -11 Q14 -21 18 -9 Q10 -4 0 -11 Z" fill="#6ee7b7" stroke="#ecfdf5" strokeWidth="1.3" />
+        </g>
+      );
 
-export default function RoamingSlime({
-  enabled = true,
+    case 'glasses':
+      return (
+        <g transform="translate(100, 114)">
+          <circle cx="-22" cy="0" r="14" fill="rgba(255,255,255,0.14)" stroke="#f8fafc" strokeWidth="2.8" />
+          <circle cx="22" cy="0" r="14" fill="rgba(255,255,255,0.14)" stroke="#f8fafc" strokeWidth="2.8" />
+          <path d="M-8 0 Q0 -4 8 0" stroke="#f8fafc" strokeWidth="2.6" fill="none" />
+          <path d="M-28 -6 L-20 -10" stroke="rgba(255,255,255,0.65)" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M16 -6 L24 -10" stroke="rgba(255,255,255,0.65)" strokeWidth="1.8" strokeLinecap="round" />
+        </g>
+      );
+
+    case '3d_glasses':
+      return (
+        <g transform="translate(100, 114)">
+          <rect x="-38" y="-11" width="76" height="22" rx="6" fill="#f8fafc" />
+          <rect x="-33" y="-7" width="28" height="14" rx="3" fill="#38bdf8" fillOpacity="0.82" />
+          <rect x="5" y="-7" width="28" height="14" rx="3" fill="#fb7185" fillOpacity="0.82" />
+        </g>
+      );
+
+    case 'headphones':
+      return (
+        <g>
+          <path
+            d="M44 106 C44 52, 156 52, 156 106"
+            fill="none"
+            stroke="#e2e8f0"
+            strokeWidth="7"
+            strokeLinecap="round"
+          />
+          <rect x="33" y="92" width="16" height="32" rx="8" fill={accentColor} stroke="#fff" strokeWidth="2" />
+          <rect x="151" y="92" width="16" height="32" rx="8" fill={accentColor} stroke="#fff" strokeWidth="2" />
+        </g>
+      );
+
+    case 'beret':
+      return (
+        <g transform="translate(96, 48) rotate(-10)">
+          <ellipse cx="0" cy="4" rx="36" ry="13" fill="#f43f5e" stroke="#ffe4e6" strokeWidth="1.8" />
+          <path d="M-2 -9 L2 -16" stroke="#ffe4e6" strokeWidth="2.5" strokeLinecap="round" />
+        </g>
+      );
+
+    case 'sleep_cap':
+      return (
+        <g transform="translate(102, 46)">
+          <path
+            d="M-32 10 Q0 -34 38 -8 Q24 6 34 18 Q10 10 -32 10 Z"
+            fill="#6366f1"
+            stroke="#e0e7ff"
+            strokeWidth="1.8"
+          />
+          <circle cx="36" cy="20" r="6" fill="#fef08a" stroke="#fff" strokeWidth="1.4" />
+        </g>
+      );
+
+    case 'cat_ears':
+      return (
+        <g>
+          <path d="M56 72 L46 36 L80 56 Z" fill={accentColor} stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M59 66 L53 45 L73 57 Z" fill="#fda4af" />
+          <path d="M144 72 L154 36 L120 56 Z" fill={accentColor} stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M141 66 L147 45 L127 57 Z" fill="#fda4af" />
+        </g>
+      );
+
+    case 'halo':
+      return (
+        <ellipse
+          cx="100"
+          cy="30"
+          rx="32"
+          ry="8"
+          fill="none"
+          stroke="#fde047"
+          strokeWidth="3.5"
+          style={{ filter: 'drop-shadow(0 0 8px rgba(253, 224, 71, 0.8))' }}
+        />
+      );
+
+    case 'crown':
+      return (
+        <g transform="translate(100, 42)">
+          <path
+            d="M-24 10 L-28 -12 L-11 0 L0 -18 L11 0 L28 -12 L24 10 Z"
+            fill="#facc15"
+            stroke="#fef9c3"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <circle cx="0" cy="-4" r="2.6" fill="#fb7185" />
+        </g>
+      );
+
+    case 'celestial_crown':
+      return (
+        <g transform="translate(100, 40)">
+          <ellipse cx="0" cy="-18" rx="34" ry="7" fill="none" stroke="#a5f3fc" strokeWidth="2" opacity="0.85" />
+          <path
+            d="M-26 12 L-30 -12 L-12 1 L0 -20 L12 1 L30 -12 L26 12 Z"
+            fill="#fde047"
+            stroke="#ffffff"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+          <circle cx="0" cy="-3" r="3.2" fill="#38bdf8" />
+          <circle cx="-15" cy="2" r="2" fill="#f472b6" />
+          <circle cx="15" cy="2" r="2" fill="#f472b6" />
+        </g>
+      );
+
+    case 'scarf':
+      return (
+        <g>
+          <path
+            d="M46 144 Q100 160 154 144 L150 157 Q100 172 50 157 Z"
+            fill="#fb7185"
+            stroke="#ffe4e6"
+            strokeWidth="1.6"
+          />
+          <path
+            d="M124 152 L134 176 L118 179 L112 154 Z"
+            fill="#f43f5e"
+            stroke="#ffe4e6"
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        </g>
+      );
+
+    case 'sparkle_aura':
+      return (
+        <g fill="#fef08a" stroke="#ffffff" strokeWidth="1">
+          <path d="M36 68 L39 76 L47 79 L39 82 L36 90 L33 82 L25 79 L33 76 Z" />
+          <path d="M164 62 L166 68 L172 70 L166 72 L164 78 L162 72 L156 70 L162 68 Z" />
+          <circle cx="46" cy="144" r="3" />
+          <circle cx="156" cy="140" r="3.5" />
+        </g>
+      );
+
+    case 'flower_crown':
+      return (
+        <g transform="translate(100, 56)">
+          <path d="M-36 8 Q0 -6 36 8" stroke="#4ade80" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+          <circle cx="-26" cy="4" r="6" fill="#f472b6" />
+          <circle cx="-26" cy="4" r="2.2" fill="#fef08a" />
+          <circle cx="0" cy="0" r="7" fill="#ffffff" />
+          <circle cx="0" cy="0" r="2.6" fill="#facc15" />
+          <circle cx="26" cy="4" r="6" fill="#a78bfa" />
+          <circle cx="26" cy="4" r="2.2" fill="#fef08a" />
+        </g>
+      );
+
+    default:
+      return null;
+  }
+}
+
+export function SlimeFigure({
   palette,
   mood = 'happy',
+  size = 192,
   accessory = 'none',
+  flipX = false,
+  isGrabbed = false,
+  lookOffset = { x: 0, y: 0 },
+}) {
+  const uid = useId().replace(/:/g, '');
+  const accent = palette?.accent || '#b68aff';
+  const swatch = palette?.swatch || accent;
+  const activeMood = isGrabbed ? 'excited' : mood;
+
+  const rawX = Math.max(-4, Math.min(4, Number(lookOffset?.x) || 0));
+  const rawY = Math.max(-3.5, Math.min(3.5, Number(lookOffset?.y) || 0));
+  const eyeX = flipX ? -rawX : rawX;
+  const eyeY = rawY;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 200 200"
+      fill="none"
+      className="slime-svg"
+      style={{
+        background: 'transparent',
+        filter: isGrabbed
+          ? 'drop-shadow(0 18px 28px rgba(0, 0, 0, 0.42))'
+          : 'drop-shadow(0 12px 24px rgba(0, 0, 0, 0.34))',
+        transform: flipX ? 'scaleX(-1)' : undefined,
+      }}
+    >
+      <defs>
+        <radialGradient id={`slime-body-${uid}`} cx="36%" cy="28%" r="72%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
+          <stop offset="32%" stopColor={swatch} stopOpacity="0.95" />
+          <stop offset="100%" stopColor={accent} stopOpacity="1" />
+        </radialGradient>
+      </defs>
+
+      {/* Sombra en el suelo (se reduce al levantarlo en el aire) */}
+      <ellipse
+        cx="100"
+        cy="176"
+        rx={isGrabbed ? 34 : 58}
+        ry={isGrabbed ? 6 : 11}
+        fill={isGrabbed ? 'rgba(0, 0, 0, 0.12)' : 'rgba(0, 0, 0, 0.28)'}
+        style={{ transition: 'all 180ms ease' }}
+      />
+
+      {/* Cuerpo gelatinoso principal */}
+      <path
+        d="M42 134 C38 88, 66 52, 100 52 C134 52, 162 88, 158 134 C155 162, 134 172, 100 172 C66 172, 45 162, 42 134 Z"
+        fill={`url(#slime-body-${uid})`}
+        stroke="rgba(255, 255, 255, 0.55)"
+        strokeWidth="2.5"
+      />
+
+      {/* Brillo especular superior */}
+      <path
+        d="M66 74 Q82 62 102 64"
+        stroke="rgba(255, 255, 255, 0.65)"
+        strokeWidth="5"
+        strokeLinecap="round"
+      />
+      <circle cx="58" cy="86" r="3.2" fill="rgba(255, 255, 255, 0.55)" />
+
+      {/* Mofletes */}
+      <ellipse cx={64 + eyeX * 0.4} cy={126 + eyeY * 0.4} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+      <ellipse cx={136 + eyeX * 0.4} cy={126 + eyeY * 0.4} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+
+      {/* Ojos según el estado de ánimo */}
+      {activeMood === 'sleepy' ? (
+        <>
+          <path d="M70 114 Q78 120 86 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M114 114 Q122 120 130 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
+        </>
+      ) : activeMood === 'excited' ? (
+        <>
+          <path d="M70 116 L78 108 L86 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M114 116 L122 108 L130 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : (
+        <>
+          <circle cx={78 + eyeX} cy={114 + eyeY} r="6.5" fill="#1e1b2e" />
+          <circle cx={80 + eyeX * 1.15} cy={111.5 + eyeY * 1.15} r="2.2" fill="#ffffff" />
+          <circle cx={122 + eyeX} cy={114 + eyeY} r="6.5" fill="#1e1b2e" />
+          <circle cx={124 + eyeX * 1.15} cy={111.5 + eyeY * 1.15} r="2.2" fill="#ffffff" />
+        </>
+      )}
+
+      {/* Boquita */}
+      {activeMood === 'excited' ? (
+        <path d="M92 126 Q100 138 108 126 Z" fill="#1e1b2e" />
+      ) : activeMood === 'calm' ? (
+        <path d="M94 128 L106 128" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" />
+      ) : (
+        <path d="M92 126 Q100 134 108 126" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" fill="none" />
+      )}
+
+      {/* Accesorio equipado */}
+      {renderSlimeAccessory(accessory, accent)}
+    </svg>
+  );
+}
+
+export default function SlimeMascot({
+  palette,
+  mood = 'happy',
+  message = '',
+  size = 192,
+  accessory = 'none',
+  lookOffset,
   onInteract,
 }) {
-  const actorRef = useRef(null);
-  const bubbleTimerRef = useRef(0);
+  const [squishing, setSquishing] = useState(false);
 
-  const pointerRef = useRef({
-    x: typeof window !== 'undefined' ? window.innerWidth * 0.5 : 500,
-    y: typeof window !== 'undefined' ? window.innerHeight * 0.5 : 350,
-    active: false,
-  });
-
-  const simRef = useRef({
-    initialized: false,
-    posX: 300,
-    posY: 320,
-    targetX: 200,
-    targetY: 380,
-    pauseUntil: 0,
-    stepPhase: 0,
-    watchingCursor: false,
-    nextGazeSwitch: 0,
-    lastGazeSync: 0,
-    // Física de agarre y estiramiento
-    isDragging: false,
-    hasDragged: false,
-    pointerId: null,
-    startClientX: 0,
-    startClientY: 0,
-    grabOffsetX: 36,
-    grabOffsetY: 26,
-    velX: 0,
-    velY: 0,
-    stretchX: 1,
-    stretchY: 1,
-    tiltDeg: 0,
-    reboundStart: 0,
-  });
-
-  const [facingLeft, setFacingLeft] = useState(false);
-  const [lookOffset, setLookOffset] = useState({ x: 0, y: 0 });
-  const [bubbleText, setBubbleText] = useState('');
-  const [squish, setSquish] = useState(false);
-  const [isGrabbed, setIsGrabbed] = useState(false);
-
-  function showTimedBubble(text, ms = 2600) {
-    setBubbleText(text);
-    window.clearTimeout(bubbleTimerRef.current);
-    bubbleTimerRef.current = window.setTimeout(() => {
-      setBubbleText('');
-    }, ms);
-  }
-
-  // Seguimiento pasivo del cursor cuando pasea libre
-  useEffect(() => {
-    if (!enabled) return undefined;
-
-    function handlePointerMove(e) {
-      pointerRef.current.x = e.clientX;
-      pointerRef.current.y = e.clientY;
-      pointerRef.current.active = true;
-    }
-
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    return () => window.removeEventListener('pointermove', handlePointerMove);
-  }, [enabled]);
-
-  // Bucle principal: paseo 2D + estiramiento al arrastrar + rebote al soltar
-  useEffect(() => {
-    if (!enabled) return undefined;
-
-    const s = simRef.current;
-    if (!s.initialized) {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      s.posX = Math.max(48, Math.min(vw - 110, vw * 0.74));
-      s.posY = Math.max(120, Math.min(vh - 110, vh * 0.56));
-      s.targetX = Math.max(48, Math.min(vw - 110, vw * 0.28));
-      s.targetY = Math.max(120, Math.min(vh - 110, vh * 0.68));
-      s.nextGazeSwitch = performance.now() + 3500;
-      s.initialized = true;
-    }
-
-    let lastTime = performance.now();
-    let rafId = 0;
-
-    function pickNewDestination(now) {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      const minX = 44;
-      const maxX = Math.max(minX + 80, w - 104);
-      const minY = 104;
-      const maxY = Math.max(minY + 100, h - 96);
-
-      const shortStep = Math.random() < 0.45;
-      if (shortStep) {
-        const angle = Math.random() * Math.PI * 2;
-        const dist = 55 + Math.random() * 115;
-        s.targetX = Math.max(minX, Math.min(maxX, s.posX + Math.cos(angle) * dist));
-        s.targetY = Math.max(minY, Math.min(maxY, s.posY + Math.sin(angle) * dist));
-      } else {
-        s.targetX = minX + Math.random() * (maxX - minX);
-        s.targetY = minY + Math.random() * (maxY - minY);
-      }
-
-      s.pauseUntil = now + 900 + Math.random() * 2100;
-    }
-
-    function step(now) {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-
-      let bounceY = 0;
-      let stepSquashX = 1;
-      let stepSquashY = 1;
-      let tiltDeg = 0;
-
-      if (s.isDragging) {
-        // Amortiguar velocidad para que al detener la mano quede colgando verticalmente
-        s.velX *= 0.85;
-        s.velY *= 0.85;
-
-        const speed = Math.hypot(s.velX, s.velY);
-        const extraStretch = Math.min(0.26, speed * 0.013);
-        const targetStretchY = 1.24 + extraStretch;
-        const targetStretchX = 1 / Math.sqrt(targetStretchY);
-        const targetTilt = Math.max(-22, Math.min(22, -s.velX * 0.95));
-
-        s.stretchX += (targetStretchX - s.stretchX) * 0.25;
-        s.stretchY += (targetStretchY - s.stretchY) * 0.25;
-        s.tiltDeg += (targetTilt - s.tiltDeg) * 0.22;
-
-        bounceY = 12;
-        stepSquashX = s.stretchX;
-        stepSquashY = s.stretchY;
-        tiltDeg = s.tiltDeg;
-      } else {
-        // Recuperación tras soltarlo
-        s.stretchX += (1 - s.stretchX) * 0.25;
-        s.stretchY += (1 - s.stretchY) * 0.25;
-        s.tiltDeg += (0 - s.tiltDeg) * 0.25;
-
-        let reboundX = 1;
-        let reboundY = 1;
-        if (s.reboundStart > 0) {
-          const elapsed = (now - s.reboundStart) / 1000;
-          if (elapsed < 0.78) {
-            const jellyWave = -Math.sin(elapsed * 20) * Math.exp(-elapsed * 5.2) * 0.34;
-            reboundY = 1 + jellyWave;
-            reboundX = 1 / Math.sqrt(Math.max(0.55, reboundY));
-          } else {
-            s.reboundStart = 0;
-          }
-        }
-
-        // Alternar de vez en cuando si mira al cursor o va a su aire
-        if (now >= s.nextGazeSwitch) {
-          s.watchingCursor = pointerRef.current.active && Math.random() < 0.42;
-          s.nextGazeSwitch =
-            now + (s.watchingCursor ? 3200 + Math.random() * 2400 : 4500 + Math.random() * 5500);
-          if (!s.watchingCursor) {
-            setLookOffset({ x: 0, y: 0 });
-          }
-        }
-
-        if (now >= s.pauseUntil) {
-          const dx = s.targetX - s.posX;
-          const dy = s.targetY - s.posY;
-          const dist = Math.hypot(dx, dy);
-
-          if (dist < 8) {
-            pickNewDestination(now);
-          } else {
-            const dirX = dx / dist;
-            const dirY = dy / dist;
-            if (Math.abs(dx) > 4) {
-              setFacingLeft(dx < 0);
-            }
-
-            s.stepPhase += dt * 8.4;
-            const hopWave = Math.abs(Math.sin(s.stepPhase));
-            const stepSpeed = 24 + hopWave * 28;
-
-            s.posX += dirX * stepSpeed * dt;
-            s.posY += dirY * stepSpeed * dt;
-
-            bounceY = hopWave * 7.5;
-            stepSquashX = (1 + (0.5 - hopWave) * 0.09) * reboundX * s.stretchX;
-            stepSquashY = (1 - (0.5 - hopWave) * 0.09) * reboundY * s.stretchY;
-            tiltDeg = Math.sin(s.stepPhase) * 3.2 + s.tiltDeg;
-          }
-        } else {
-          const idleWave = Math.sin(now * 0.0032);
-          stepSquashX = (1 + idleWave * 0.025) * reboundX * s.stretchX;
-          stepSquashY = (1 - idleWave * 0.025) * reboundY * s.stretchY;
-          tiltDeg = s.tiltDeg;
-        }
-
-        if (s.watchingCursor && now - s.lastGazeSync > 75) {
-          s.lastGazeSync = now;
-          const centerX = s.posX + 36;
-          const centerY = s.posY + 36;
-          const vx = pointerRef.current.x - centerX;
-          const vy = pointerRef.current.y - centerY;
-          const vDist = Math.hypot(vx, vy) || 1;
-          const strength = Math.min(1, vDist / 180);
-
-          setLookOffset({
-            x: (vx / vDist) * 3.6 * strength,
-            y: (vy / vDist) * 2.8 * strength,
-          });
-
-          if (Math.abs(vx) > 28) {
-            setFacingLeft(vx < 0);
-          }
-        }
-      }
-
-      // Profundidad según altura en pantalla
-      const h = Math.max(300, window.innerHeight);
-      const depthRatio = Math.max(0, Math.min(1, (s.posY - 100) / (h - 180)));
-      const depthScale = 0.78 + depthRatio * 0.38;
-
-      const finalScaleX = depthScale * stepSquashX;
-      const finalScaleY = depthScale * stepSquashY;
-
-      if (actorRef.current) {
-        actorRef.current.style.transform = `translate3d(${s.posX.toFixed(1)}px, ${(s.posY - bounceY).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${finalScaleX.toFixed(3)}, ${finalScaleY.toFixed(3)})`;
-      }
-
-      rafId = window.requestAnimationFrame(step);
-    }
-
-    rafId = window.requestAnimationFrame(step);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(bubbleTimerRef.current);
-    };
-  }, [enabled]);
-
-  if (!enabled) return null;
-
-  function triggerTapPet() {
-    setSquish(true);
-    window.setTimeout(() => setSquish(false), 300);
-
-    const result = onInteract ? onInteract() : null;
-    if (result?.awardedToday) {
-      showTimedBubble('¡Mimo diario recibido! +10 monedas ✨', 2800);
-    } else {
-      const quote = ROAM_QUOTES[Math.floor(Math.random() * ROAM_QUOTES.length)];
-      showTimedBubble(quote, 2500);
-    }
-  }
-
-  function handlePointerDown(e) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-
-    const s = simRef.current;
-    s.isDragging = true;
-    s.hasDragged = false;
-    s.pointerId = e.pointerId;
-    s.startClientX = e.clientX;
-    s.startClientY = e.clientY;
-    s.grabOffsetX = e.clientX - s.posX;
-    s.grabOffsetY = e.clientY - s.posY;
-    s.velX = 0;
-    s.velY = 0;
-    s.reboundStart = 0;
-
-    setIsGrabbed(true);
-    setBubbleText('');
-  }
-
-  function handlePointerMove(e) {
-    const s = simRef.current;
-    if (!s.isDragging || s.pointerId !== e.pointerId) return;
-
-    pointerRef.current.x = e.clientX;
-    pointerRef.current.y = e.clientY;
-    pointerRef.current.active = true;
-
-    if (!s.hasDragged && Math.hypot(e.clientX - s.startClientX, e.clientY - s.startClientY) > 6) {
-      s.hasDragged = true;
-    }
-
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const nextX = Math.max(20, Math.min(w - 92, e.clientX - s.grabOffsetX));
-    const nextY = Math.max(74, Math.min(h - 88, e.clientY - s.grabOffsetY));
-
-    const dx = nextX - s.posX;
-    const dy = nextY - s.posY;
-
-    s.velX = s.velX * 0.55 + dx * 0.45;
-    s.velY = s.velY * 0.55 + dy * 0.45;
-    s.posX = nextX;
-    s.posY = nextY;
-
-    if (Math.abs(dx) > 1.5) {
-      setFacingLeft(dx < 0);
-    }
-  }
-
-  function handlePointerUp(e) {
-    const s = simRef.current;
-    if (!s.isDragging || s.pointerId !== e.pointerId) return;
-
-    if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-
-    const wasDragged = s.hasDragged;
-    s.isDragging = false;
-    s.pointerId = null;
-    setIsGrabbed(false);
-
-    if (!wasDragged) {
-      triggerTapPet();
-      return;
-    }
-
-    // Rebote gelatinoso al soltarlo en su nueva posición
-    s.reboundStart = performance.now();
-    s.targetX = s.posX;
-    s.targetY = s.posY;
-    s.pauseUntil = performance.now() + 2800;
-
-    const quote = DROP_QUOTES[Math.floor(Math.random() * DROP_QUOTES.length)];
-    showTimedBubble(quote, 2200);
+  function handleClick() {
+    setSquishing(true);
+    window.setTimeout(() => setSquishing(false), 320);
+    if (onInteract) onInteract();
   }
 
   return (
-    <div className="roaming-slime-track" aria-hidden="true">
-      <div ref={actorRef} className="roaming-slime-actor">
-        {bubbleText && <div className="roaming-slime-bubble">{bubbleText}</div>}
-        <button
-          type="button"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          title="Arrastra para mover al Slime o haz clic para mimarlo (+10 monedas al día)"
-          className={`slime-btn slime-grab-btn ${squish ? 'is-squishing' : ''}`}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            padding: 0,
-            boxShadow: 'none',
-            appearance: 'none',
-            WebkitAppearance: 'none',
-            outline: 'none',
-            cursor: isGrabbed ? 'grabbing' : 'grab',
-            pointerEvents: 'auto',
-            touchAction: 'none',
-            userSelect: 'none',
-            WebkitUserSelect: 'none',
-          }}
-        >
-          <SlimeFigure
-            palette={palette}
-            mood={mood}
-            size={72}
-            accessory={accessory}
-            flipX={facingLeft}
-            isGrabbed={isGrabbed}
-            lookOffset={lookOffset}
-          />
-        </button>
-      </div>
+    <div className="slime-stage">
+      <button
+        type="button"
+        className={`slime-btn ${squishing ? 'is-squishing' : ''}`}
+        onClick={handleClick}
+        aria-label="Interactuar con el Slime de la cabaña"
+        title="Haz clic para mimar al Slime"
+        style={{
+          background: 'transparent',
+          border: 'none',
+          padding: 0,
+          boxShadow: 'none',
+          appearance: 'none',
+          WebkitAppearance: 'none',
+          outline: 'none',
+          cursor: 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <SlimeFigure
+          palette={palette}
+          mood={mood}
+          size={size}
+          accessory={accessory}
+          lookOffset={lookOffset}
+        />
+      </button>
+
+      {message && <div className="slime-bubble">{message}</div>}
     </div>
   );
 }
