@@ -164,6 +164,19 @@ export default function SlimeMascot({
         onClick={handleClick}
         aria-label="Interactuar con el Slime de la cabaña"
         title="Haz clic para mimar al Slime"
+        style={{
+          background: 'transparent',
+          border: 'none',
+          padding: 0,
+          boxShadow: 'none',
+          appearance: 'none',
+          WebkitAppearance: 'none',
+          outline: 'none',
+          cursor: 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
       >
         <svg
           width={size}
@@ -171,6 +184,10 @@ export default function SlimeMascot({
           viewBox="0 0 200 200"
           fill="none"
           className="slime-svg"
+          style={{
+            background: 'transparent',
+            filter: 'drop-shadow(0 12px 24px rgba(0, 0, 0, 0.34))',
+          }}
         >
           <defs>
             <radialGradient id={`slime-body-${uid}`} cx="36%" cy="28%" r="72%">
