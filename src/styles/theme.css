@@ -2707,6 +2707,171 @@ html.has-slime-cursor * {
   }
 }
 
+/* ---------- Panel de sala compartida y participantes ---------- */
+.inline-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.members-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.member-pill-card {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-border);
+}
+
+.member-avatar-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.member-pill-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.member-pill-name {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.member-pill-role {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+/* ---------- Modal Decisor Rápido (¿Qué elegimos hoy?) ---------- */
+.decider-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 10, 20, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.decider-modal {
+  width: 100%;
+  max-width: 540px;
+  max-height: 90vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.decider-filters-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.decider-stage-card,
+.decider-empty-box {
+  padding: 18px;
+  border-radius: 18px;
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 180ms ease, transform 180ms ease;
+}
+
+.decider-stage-card.is-rolling {
+  border-color: var(--accent);
+  transform: scale(0.99);
+}
+
+.decider-stage-card.is-winner {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 14px 30px rgba(0, 0, 0, 0.25);
+}
+
+.decider-winner-title {
+  margin: 0;
+  font-size: 1.24rem;
+  color: var(--text-main);
+}
+
+/* ---------- Pulido Responsive / Móvil ---------- */
+@media (max-width: 860px) {
+  .bento-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .main-nav {
+    order: 3;
+    width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-shell {
+    padding: 12px 12px 84px;
+    gap: 12px;
+  }
+
+  .hero-heading {
+    font-size: 1.45rem;
+  }
+
+  .hero-actions {
+    width: 100%;
+  }
+
+  .hero-actions > button,
+  .hero-actions > a {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .panel-header-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .decider-modal {
+    padding: 16px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

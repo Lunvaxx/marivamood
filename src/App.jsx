@@ -3,7 +3,9 @@ import AdminPanel from './components/AdminPanel.jsx';
 import AiProbe from './components/AiProbe.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CabinScene from './components/CabinScene.jsx';
+import QuickDeciderModal from './components/QuickDeciderModal.jsx';
 import RoamingSlime from './components/RoamingSlime.jsx';
+import RoomHubCard from './components/RoomHubCard.jsx';
 import RoomItemsPanel from './components/RoomItemsPanel.jsx';
 import RoomsPanel from './components/RoomsPanel.jsx';
 import SearchProbe from './components/SearchProbe.jsx';
@@ -93,6 +95,7 @@ export default function App() {
   const [slimeMotion, setSlimeMotion] = useState(true);
   const [purchasedAccessories, setPurchasedAccessories] = useState([]);
   const [spentCoins, setSpentCoins] = useState(0);
+  const [deciderOpen, setDeciderOpen] = useState(false);
 
   // Vistas: 'cabin' | 'library' | 'slime' | 'stats' | 'settings' | 'customize' | 'achievements' | 'admin'
   const [activeView, setActiveView] = useState('cabin');
@@ -363,6 +366,31 @@ export default function App() {
     await loadRooms(joinedRoomId);
   }
 
+  function handleRoomUpdated(updatedRoom) {
+    if (!updatedRoom) return;
+    setRooms((prev) =>
+      prev.map((room) =>
+        room.id === updatedRoom.id ? { ...room, ...updatedRoom } : room
+      )
+    );
+  }
+
+  function handleRoomLeft(leftRoomId) {
+    setRooms((prev) => {
+      const remaining = prev.filter((room) => room.id !== leftRoomId);
+      const nextActive = remaining[0]?.id || '';
+      setActiveRoomId(nextActive);
+      if (userId) {
+        if (nextActive) {
+          localStorage.setItem(activeRoomStorageKey(userId), nextActive);
+        } else {
+          localStorage.removeItem(activeRoomStorageKey(userId));
+        }
+      }
+      return remaining;
+    });
+  }
+
   function handleItemAdded(newItem) {
     if (!newItem || newItem.room_id !== activeRoomId) return;
     setRoomItems((prev) => [newItem, ...prev.filter((entry) => entry.id !== newItem.id)]);
@@ -607,6 +635,18 @@ export default function App() {
         />
       )}
 
+      {session && !isRecovery && (
+        <QuickDeciderModal
+          isOpen={deciderOpen}
+          onClose={() => setDeciderOpen(false)}
+          activeRoom={activeRoom}
+          items={roomItems}
+          onItemUpdated={handleItemUpdated}
+          onMoodChange={setMood}
+          onNavigateToLibrary={() => setActiveView('library')}
+        />
+      )}
+
       <main className="app-shell">
         <header className="liquid-card topbar">
           <div className="brand-group">
@@ -754,6 +794,17 @@ export default function App() {
                   >
                     Ir a Explorar y Listas
                   </button>
+
+                  {activeRoom && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setDeciderOpen(true)}
+                    >
+                      ¿Qué elegimos hoy? ({pendingCount})
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     className="btn-secondary"
@@ -764,6 +815,16 @@ export default function App() {
                 </div>
               </div>
             </section>
+
+            {activeRoom && (
+              <RoomHubCard
+                activeRoom={activeRoom}
+                currentUserId={userId}
+                onRoomUpdated={handleRoomUpdated}
+                onRoomLeft={handleRoomLeft}
+                onMoodChange={setMood}
+              />
+            )}
 
             <RoomsPanel
               rooms={rooms}
