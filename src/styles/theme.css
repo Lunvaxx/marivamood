@@ -1599,6 +1599,292 @@ html[data-theme='day'] .ember {
   text-underline-offset: 2px;
 }
 
+/* ---------- Fase 5 Parte 2: Salas, fichas, búsqueda con alta e IA ---------- */
+.panel-header-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rooms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.room-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-border);
+  transition: border-color 0.25s var(--ease-liquid), box-shadow 0.25s var(--ease-liquid);
+}
+
+.room-tile.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.room-tile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.room-select-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.room-tile-name {
+  font-size: 0.96rem;
+  font-weight: 700;
+}
+
+.room-tile-meta {
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.room-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--glass-border);
+}
+
+.room-code-badge {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.room-code-badge strong {
+  color: var(--text-main);
+  letter-spacing: 0.06em;
+}
+
+.rooms-forms-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.code-input {
+  letter-spacing: 0.08em;
+  font-weight: 600;
+}
+
+.search-filter-row {
+  display: flex;
+  gap: 8px;
+}
+
+.field-select {
+  cursor: pointer;
+}
+
+.field-select option {
+  background: var(--glass-bg-strong);
+  color: var(--text-main);
+}
+
+.field-textarea {
+  resize: vertical;
+  min-height: 68px;
+}
+
+.search-result-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mini-btn {
+  flex-shrink: 0;
+  border: 1px solid var(--glass-border);
+  background: var(--accent-soft);
+  color: var(--text-main);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.2s var(--ease-liquid), border-color 0.2s var(--ease-liquid);
+}
+
+.mini-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mini-btn.is-danger {
+  border-color: rgba(255, 118, 118, 0.55);
+  background: rgba(255, 92, 92, 0.2);
+}
+
+.link-as-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.compact-fields-row {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr 1fr;
+  gap: 10px;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chip-btn {
+  border: 1px solid var(--glass-border);
+  background: var(--pill-bg);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background 0.25s var(--ease-liquid), color 0.25s var(--ease-liquid),
+    border-color 0.25s var(--ease-liquid);
+}
+
+.chip-btn.is-active {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+}
+
+.chip-btn.is-muted {
+  opacity: 0.68;
+}
+
+.items-scroll-list {
+  max-height: 460px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.room-item-card {
+  gap: 8px;
+}
+
+.item-synopsis {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.item-tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mini-tag {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-main);
+}
+
+.item-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.mini-select {
+  width: auto;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  border-radius: 999px;
+}
+
+.confirm-delete-row {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.candidate-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.candidate-pill {
+  border: 1px solid var(--glass-border);
+  background: var(--pill-bg);
+  color: var(--text-main);
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.candidate-pill.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ai-result-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.session-meta-row {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 780px) {
+  .rooms-forms-grid,
+  .compact-fields-row,
+  .session-meta-row {
+    grid-template-columns: 1fr;
+  }
+
+  .search-result-header {
+    flex-direction: column;
+  }
+}
+
 @media (max-width: 780px) {
   .topbar {
     border-radius: 24px;

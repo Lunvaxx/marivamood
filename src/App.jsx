@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import AiProbe from './components/AiProbe.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CabinScene from './components/CabinScene.jsx';
+import RoomItemsPanel from './components/RoomItemsPanel.jsx';
+import RoomsPanel from './components/RoomsPanel.jsx';
 import SearchProbe from './components/SearchProbe.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
 import ThemeDock from './components/ThemeDock.jsx';
@@ -25,14 +28,12 @@ const SLIME_PHRASES = {
 
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
-const NEXT_STEPS = [
-  'Crear y unirse a salas con código',
-  'Guardar y listar fichas de room_items',
-  'Probar /api/ai desde la interfaz',
-];
-
 function normalizeUsername(raw) {
   return String(raw || '').trim().replace(/^@+/, '').toLowerCase();
+}
+
+function activeRoomStorageKey(userId) {
+  return `marivamood_active_room_${userId}`;
 }
 
 export default function App() {
@@ -54,15 +55,27 @@ export default function App() {
   const [claimSaving, setClaimSaving] = useState(false);
   const [claimFeedback, setClaimFeedback] = useState(null);
 
+  const [rooms, setRooms] = useState([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [roomsError, setRoomsError] = useState('');
+  const [activeRoomId, setActiveRoomId] = useState('');
+
+  const [roomItems, setRoomItems] = useState([]);
+  const [itemsLoading, setItemsLoading] = useState(false);
+  const [itemsError, setItemsError] = useState('');
+
+  const userId = session?.user?.id || '';
   const activePalette = useMemo(() => getPaletteById(paletteId), [paletteId]);
+  const activeRoom = useMemo(
+    () => rooms.find((room) => room.id === activeRoomId) || null,
+    [rooms, activeRoomId]
+  );
   const currentPhrase = SLIME_PHRASES[themeMode][phraseIdx % SLIME_PHRASES[themeMode].length];
   const activeUsername = resolvedUsername || session?.user?.user_metadata?.username || '';
   const displayName = activeUsername
     ? `@${activeUsername}`
     : session?.user?.user_metadata?.display_name || session?.user?.email || 'Cuenta activa';
-  const shortUserId = session?.user?.id
-    ? `${session.user.id.slice(0, 8)}…${session.user.id.slice(-4)}`
-    : '—';
+  const shortUserId = userId ? `${userId.slice(0, 8)}…${userId.slice(-4)}` : '—';
 
   useEffect(() => {
     applyTheme(paletteId, themeMode);
@@ -104,6 +117,11 @@ export default function App() {
         setClaimInput('');
         setClaimCheck({ state: 'idle', text: '' });
         setClaimFeedback(null);
+        setRooms([]);
+        setActiveRoomId('');
+        setRoomItems([]);
+        setRoomsError('');
+        setItemsError('');
         setMood('happy');
       }
     });
@@ -113,6 +131,109 @@ export default function App() {
       subscription.unsubscribe();
     };
   }, []);
+
+  const loadRooms = useCallback(
+    async (preferredRoomId = '') => {
+      if (!supabase || !userId) return;
+
+      setRoomsLoading(true);
+      setRoomsError('');
+
+      try {
+        const { data: memberships, error: memErr } = await supabase
+          .from('room_members')
+          .select('room_id, member_role')
+          .eq('user_id', userId);
+
+        if (memErr) throw memErr;
+
+        if (!memberships || memberships.length === 0) {
+          setRooms([]);
+          setActiveRoomId('');
+          setRoomItems([]);
+          return;
+        }
+
+        const roleByRoom = new Map(memberships.map((m) => [m.room_id, m.member_role]));
+        const roomIds = memberships.map((m) => m.room_id);
+
+        const { data: roomRows, error: roomErr } = await supabase
+          .from('rooms')
+          .select(
+            'id, name, invite_code, is_pro, max_members, owner_id, theme_mode, palette_id, slime_color, created_at'
+          )
+          .in('id', roomIds)
+          .order('created_at', { ascending: true });
+
+        if (roomErr) throw roomErr;
+
+        const merged = (roomRows || []).map((room) => ({
+          ...room,
+          member_role: roleByRoom.get(room.id) || 'member',
+        }));
+
+        setRooms(merged);
+
+        const storedId = localStorage.getItem(activeRoomStorageKey(userId)) || '';
+        const targetId =
+          [preferredRoomId, storedId].find((candidate) =>
+            candidate && merged.some((room) => room.id === candidate)
+          ) ||
+          merged[0]?.id ||
+          '';
+
+        setActiveRoomId(targetId);
+        if (targetId) localStorage.setItem(activeRoomStorageKey(userId), targetId);
+      } catch (error) {
+        setRoomsError(error?.message || 'No se pudieron cargar tus salas.');
+      } finally {
+        setRoomsLoading(false);
+      }
+    },
+    [userId]
+  );
+
+  const loadRoomItems = useCallback(async (roomId) => {
+    if (!supabase || !roomId) {
+      setRoomItems([]);
+      return;
+    }
+
+    setItemsLoading(true);
+    setItemsError('');
+
+    try {
+      const { data, error } = await supabase
+        .from('room_items')
+        .select(
+          'id, room_id, catalog_id, category, title, year, duration_minutes, synopsis, custom_tags, primary_link, status, created_at, added_by'
+        )
+        .eq('room_id', roomId)
+        .eq('is_deleted', false)
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (error) throw error;
+      setRoomItems(data || []);
+    } catch (error) {
+      setItemsError(error?.message || 'No se pudieron cargar las fichas de la sala.');
+    } finally {
+      setItemsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!userId || isRecovery) return;
+    loadRooms();
+  }, [userId, isRecovery, loadRooms]);
+
+  useEffect(() => {
+    if (!userId || !activeRoomId || isRecovery) {
+      setRoomItems([]);
+      return;
+    }
+    loadRoomItems(activeRoomId);
+  }, [userId, activeRoomId, isRecovery, loadRoomItems]);
 
   useEffect(() => {
     if (!session || isRecovery) return undefined;
@@ -148,9 +269,12 @@ export default function App() {
           state: res.available ? 'available' : 'taken',
           text: res.message || (res.available ? `@${res.username} está libre.` : 'Ya está ocupado.'),
         });
-      } catch {
+      } catch (error) {
         if (cancelled) return;
-        setClaimCheck({ state: 'idle', text: '' });
+        setClaimCheck({
+          state: 'invalid',
+          text: `No se pudo comprobar disponibilidad (${error?.code || 'ERROR'}).`,
+        });
       }
     }, 420);
 
@@ -159,6 +283,39 @@ export default function App() {
       clearTimeout(timer);
     };
   }, [claimInput, session, isRecovery]);
+
+  function handleSelectRoom(roomId) {
+    setActiveRoomId(roomId);
+    if (userId) localStorage.setItem(activeRoomStorageKey(userId), roomId);
+    setMood('calm');
+  }
+
+  function handleRoomCreated(newRoom) {
+    const withRole = { ...newRoom, member_role: 'owner' };
+    setRooms((prev) => [...prev.filter((r) => r.id !== newRoom.id), withRole]);
+    setActiveRoomId(newRoom.id);
+    if (userId) localStorage.setItem(activeRoomStorageKey(userId), newRoom.id);
+  }
+
+  async function handleRoomJoined(joinedRoomId) {
+    await loadRooms(joinedRoomId);
+  }
+
+  function handleItemAdded(newItem) {
+    if (!newItem || newItem.room_id !== activeRoomId) return;
+    setRoomItems((prev) => [newItem, ...prev.filter((entry) => entry.id !== newItem.id)]);
+  }
+
+  function handleItemUpdated(updatedItem) {
+    if (!updatedItem) return;
+    setRoomItems((prev) =>
+      prev.map((entry) => (entry.id === updatedItem.id ? updatedItem : entry))
+    );
+  }
+
+  function handleItemRemoved(itemId) {
+    setRoomItems((prev) => prev.filter((entry) => entry.id !== itemId));
+  }
 
   function handleSelectPalette(nextId) {
     setPaletteId(nextId);
@@ -264,7 +421,11 @@ export default function App() {
             <span className="brand-dot" />
             <h1 className="brand-title">Mariva Mood</h1>
             <span className="brand-badge">
-              {session && !isRecovery ? 'Sesión activa' : 'Fase 5'}
+              {session && !isRecovery
+                ? activeRoom
+                  ? activeRoom.name
+                  : 'Sesión activa'
+                : 'Fase 5'}
             </span>
           </div>
 
@@ -291,13 +452,13 @@ export default function App() {
               <div className="hero-eyebrow">Faltan variables de Supabase</div>
               <h2 className="hero-heading">Conecta tu proyecto para abrir la puerta</h2>
               <p className="hero-copy">
-                Añade estas dos variables en <code>.env.local</code> (para tu ordenador) y en{' '}
+                Añade estas dos variables en <code>.env.local</code> y en{' '}
                 <strong>Vercel → Project Settings → Environment Variables</strong> usando la clave
-                pública <code>anon</code> / <code>publishable</code> (nunca <code>service_role</code>):
+                pública <code>Publishable</code>:
               </p>
               <pre className="setup-code">
-{`VITE_SUPABASE_URL=https://TU-PROYECTO.supabase.co
-VITE_SUPABASE_ANON_KEY=tu_clave_publica`}
+{`VITE_SUPABASE_URL=https://jajucgibxtffjdysbylh.supabase.co
+VITE_SUPABASE_ANON_KEY=sb_publishable_HEI7WFgLTCUoenBvpCOZ_A_i75TiIBy`}
               </pre>
             </div>
 
@@ -357,14 +518,15 @@ VITE_SUPABASE_ANON_KEY=tu_clave_publica`}
             <section className="liquid-card hero-card">
               <div>
                 <div className="hero-eyebrow">
-                  Sesión verificada · {activePalette.name}
+                  {activeRoom
+                    ? `Sala activa: ${activeRoom.name} · ${activeRoom.is_pro ? 'Pro' : 'Gratis'}`
+                    : `Sesión verificada · ${activePalette.name}`}
                 </div>
                 <h2 className="hero-heading">Hola, {displayName}</h2>
                 <p className="hero-copy">
-                  Tu sesión ya se comunica con Supabase y <code>/api/*</code> sin errores.
-                  {activeUsername
-                    ? ` A partir de ahora puedes entrar siempre usando @${activeUsername}.`
-                    : ' Elige tu @usuario abajo para no tener que escribir tu correo al entrar.'}
+                  {activeRoom
+                    ? `Tienes ${roomItems.length} ficha(s) en esta sala. Puedes buscar en Wikidata, guardar a mano y probar /api/ai.`
+                    : 'Crea tu primera sala abajo o únete con un código para empezar a guardar fichas y probar la IA.'}
                 </p>
                 <div className="hero-actions">
                   <button type="button" className="btn-primary" onClick={handleSlimeTap}>
@@ -390,90 +552,55 @@ VITE_SUPABASE_ANON_KEY=tu_clave_publica`}
               />
             </section>
 
-            <div className="bento-grid">
-              <SearchProbe onMoodChange={setMood} />
+            <RoomsPanel
+              rooms={rooms}
+              activeRoom={activeRoom}
+              loading={roomsLoading}
+              errorText={roomsError}
+              themeMode={themeMode}
+              paletteId={paletteId}
+              onSelectRoom={handleSelectRoom}
+              onRefreshRooms={() => loadRooms(activeRoomId)}
+              onRoomCreated={handleRoomCreated}
+              onRoomJoined={handleRoomJoined}
+              onMoodChange={setMood}
+            />
 
-              <section className="liquid-card panel-card">
+            <div className="bento-grid">
+              <SearchProbe
+                activeRoom={activeRoom}
+                onItemAdded={handleItemAdded}
+                onMoodChange={setMood}
+              />
+
+              <RoomItemsPanel
+                activeRoom={activeRoom}
+                items={roomItems}
+                loading={itemsLoading}
+                errorText={itemsError}
+                onRefreshItems={() => loadRoomItems(activeRoomId)}
+                onItemAdded={handleItemAdded}
+                onItemUpdated={handleItemUpdated}
+                onItemRemoved={handleItemRemoved}
+                onMoodChange={setMood}
+              />
+            </div>
+
+            <AiProbe
+              activeRoom={activeRoom}
+              roomItems={roomItems}
+              onItemAdded={handleItemAdded}
+              onMoodChange={setMood}
+            />
+
+            <section className="liquid-card panel-card">
+              <div className="panel-header-row">
                 <div>
                   <h2 className="panel-title">Tu cuenta y @usuario</h2>
                   <p className="panel-subtitle">
-                    Comprueba tu usuario legible para entrar sin recordar el correo cada vez.
+                    Comprueba o cambia tu usuario legible y revisa el estado de{' '}
+                    <code>/api/manifest</code>.
                   </p>
-                </div>
-
-                <div className="session-meta">
-                  <div className="meta-item">
-                    <span className="meta-label">Usuario</span>
-                    <span className="meta-value">
-                      {activeUsername ? `@${activeUsername}` : 'Sin asignar todavía'}
-                    </span>
-                  </div>
-                  <div className="meta-item">
-                    <span className="meta-label">Correo</span>
-                    <span className="meta-value">{session.user.email}</span>
-                  </div>
-                  <div className="meta-item">
-                    <span className="meta-label">ID de usuario</span>
-                    <span className="meta-value">{shortUserId}</span>
-                  </div>
-                </div>
-
-                <form className="auth-form" onSubmit={handleClaimUsername} noValidate>
-                  <div className="field-group">
-                    <label className="field-label" htmlFor="claim-username">
-                      {activeUsername ? 'Cambiar @usuario' : 'Asignar tu @usuario'}
-                    </label>
-                    <div className="search-bar">
-                      <input
-                        id="claim-username"
-                        type="text"
-                        className="field-input"
-                        placeholder="Ej. lunvaxx"
-                        autoCapitalize="none"
-                        autoCorrect="off"
-                        spellCheck={false}
-                        maxLength={21}
-                        value={claimInput}
-                        onChange={(e) => setClaimInput(e.target.value)}
-                        disabled={claimSaving}
-                      />
-                      <button
-                        type="submit"
-                        className="btn-primary"
-                        disabled={
-                          claimSaving ||
-                          !claimInput.trim() ||
-                          claimCheck.state === 'taken' ||
-                          claimCheck.state === 'invalid' ||
-                          claimCheck.state === 'checking'
-                        }
-                      >
-                        {claimSaving ? 'Guardando…' : 'Guardar'}
-                      </button>
-                    </div>
-                    {claimCheck.text && (
-                      <span className={`username-status is-${claimCheck.state}`}>
-                        {claimCheck.text}
-                      </span>
-                    )}
-                  </div>
-
-                  {claimFeedback && (
-                    <div className={`form-alert is-${claimFeedback.type}`} role="status">
-                      {claimFeedback.text}
-                    </div>
-                  )}
-                </form>
-
-                <div>
-                  <div className="category-group-label">Siguiente bloque (Parte 2)</div>
-                  <div className="pending-list">
-                    {NEXT_STEPS.map((step) => (
-                      <span key={step} className="chip">
-                        {step}
-                      </span>
-                    ))}
-                  </div>
                 </div>
 
                 <div className="status-row">
@@ -484,8 +611,72 @@ VITE_SUPABASE_ANON_KEY=tu_clave_publica`}
                     Probar /api/manifest
                   </button>
                 </div>
-              </section>
-            </div>
+              </div>
+
+              <div className="session-meta session-meta-row">
+                <div className="meta-item">
+                  <span className="meta-label">Usuario</span>
+                  <span className="meta-value">
+                    {activeUsername ? `@${activeUsername}` : 'Sin asignar'}
+                  </span>
+                </div>
+                <div className="meta-item">
+                  <span className="meta-label">Correo</span>
+                  <span className="meta-value">{session.user.email}</span>
+                </div>
+                <div className="meta-item">
+                  <span className="meta-label">ID</span>
+                  <span className="meta-value">{shortUserId}</span>
+                </div>
+              </div>
+
+              <form className="auth-form" onSubmit={handleClaimUsername} noValidate>
+                <div className="field-group">
+                  <label className="field-label" htmlFor="claim-username">
+                    {activeUsername ? 'Cambiar @usuario' : 'Asignar tu @usuario'}
+                  </label>
+                  <div className="search-bar">
+                    <input
+                      id="claim-username"
+                      type="text"
+                      className="field-input"
+                      placeholder="Ej. lunvaxx"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      maxLength={21}
+                      value={claimInput}
+                      onChange={(e) => setClaimInput(e.target.value)}
+                      disabled={claimSaving}
+                    />
+                    <button
+                      type="submit"
+                      className="btn-primary"
+                      disabled={
+                        claimSaving ||
+                        !claimInput.trim() ||
+                        claimCheck.state === 'taken' ||
+                        claimCheck.state === 'invalid' ||
+                        claimCheck.state === 'checking'
+                      }
+                    >
+                      {claimSaving ? 'Guardando…' : 'Guardar'}
+                    </button>
+                  </div>
+                  {claimCheck.text && (
+                    <span className={`username-status is-${claimCheck.state}`}>
+                      {claimCheck.text}
+                    </span>
+                  )}
+                </div>
+
+                {claimFeedback && (
+                  <div className={`form-alert is-${claimFeedback.type}`} role="status">
+                    {claimFeedback.text}
+                  </div>
+                )}
+              </form>
+            </section>
           </>
         )}
 
