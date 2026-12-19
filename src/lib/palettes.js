@@ -1,5 +1,16 @@
 export const PALETTES = [
   {
+    id: 'sage',
+    name: 'Matcha',
+    swatch: '#7EC472',
+    nightThemeColor: '#172017',
+    dayThemeColor: '#E4F2E0',
+    slimeMain: '#7EC472',
+    slimeLight: '#E2F8D0',
+    slimeDark: '#3A7343',
+    slimeBlush: '#FF9BB5',
+  },
+  {
     id: 'mint',
     name: 'Menta',
     swatch: '#58D6B5',
@@ -64,17 +75,6 @@ export const PALETTES = [
     slimeLight: '#B5F3F7',
     slimeDark: '#1D7D8A',
     slimeBlush: '#FF9EC8',
-  },
-  {
-    id: 'sage',
-    name: 'Matcha',
-    swatch: '#8BC97E',
-    nightThemeColor: '#172017',
-    dayThemeColor: '#E4F2E0',
-    slimeMain: '#8BC97E',
-    slimeLight: '#CDEFC4',
-    slimeDark: '#487A3F',
-    slimeBlush: '#FFA3B5',
   },
   {
     id: 'honey',
@@ -146,12 +146,41 @@ export function getInitialPreferences() {
   try {
     const savedPalette = localStorage.getItem(STORAGE_KEYS.palette);
     const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
-    const palette = PALETTES.some((p) => p.id === savedPalette) ? savedPalette : 'mint';
+    const palette = PALETTES.some((p) => p.id === savedPalette) ? savedPalette : 'sage';
     const theme = savedTheme === 'day' || savedTheme === 'night' ? savedTheme : 'night';
     return { palette, theme };
   } catch {
-    return { palette: 'mint', theme: 'night' };
+    return { palette: 'sage', theme: 'night' };
   }
+}
+
+function buildSlimeFaviconDataUrl(palette) {
+  const light = palette.slimeLight || '#E2F8D0';
+  const main = palette.slimeMain || '#7EC472';
+  const dark = palette.slimeDark || '#3A7343';
+  const blush = palette.slimeBlush || '#FF9BB5';
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+    <defs>
+      <radialGradient id="g" cx="35%" cy="26%" r="74%">
+        <stop offset="0%" stop-color="${light}"/>
+        <stop offset="40%" stop-color="${main}"/>
+        <stop offset="100%" stop-color="${dark}"/>
+      </radialGradient>
+    </defs>
+    <path d="M32 16 C47 16, 59 27, 59 42 C59 52, 49 56, 32 56 C15 56, 5 52, 5 42 C5 27, 17 16, 32 16 Z" fill="url(#g)"/>
+    <ellipse cx="21" cy="25" rx="6.2" ry="3.1" transform="rotate(-24 21 25)" fill="#ffffff" fill-opacity="0.72"/>
+    <circle cx="14.5" cy="31.5" r="1.7" fill="#ffffff" fill-opacity="0.55"/>
+    <ellipse cx="15.5" cy="43.5" rx="4.2" ry="2.2" fill="${blush}" fill-opacity="0.78"/>
+    <ellipse cx="48.5" cy="43.5" rx="4.2" ry="2.2" fill="${blush}" fill-opacity="0.78"/>
+    <circle cx="22.5" cy="39.5" r="3.5" fill="#172419"/>
+    <circle cx="21.4" cy="38.3" r="1.25" fill="#ffffff"/>
+    <circle cx="41.5" cy="39.5" r="3.5" fill="#172419"/>
+    <circle cx="40.4" cy="38.3" r="1.25" fill="#ffffff"/>
+    <path d="M28.5 42 Q32 45 35.5 42" fill="none" stroke="#172419" stroke-width="2.3" stroke-linecap="round"/>
+  </svg>`;
+
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 export function applyTheme(paletteId, themeMode) {
@@ -171,11 +200,14 @@ export function applyTheme(paletteId, themeMode) {
     manifestLink.setAttribute('href', `/api/manifest?color=${palette.id}`);
   }
 
-  const iconHref = `/icons/icon-${palette.id}-192.png`;
   const appleIcon = document.getElementById('app-apple-icon');
-  if (appleIcon) appleIcon.setAttribute('href', iconHref);
+  if (appleIcon) appleIcon.setAttribute('href', `/icons/icon-${palette.id}-192.png`);
+
   const favicon = document.getElementById('app-favicon');
-  if (favicon) favicon.setAttribute('href', iconHref);
+  if (favicon) {
+    favicon.setAttribute('type', 'image/svg+xml');
+    favicon.setAttribute('href', buildSlimeFaviconDataUrl(palette));
+  }
 
   try {
     localStorage.setItem(STORAGE_KEYS.palette, palette.id);
