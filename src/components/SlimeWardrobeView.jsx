@@ -14,17 +14,33 @@ export default function SlimeWardrobeView({
   inventoryIds = [],
   availableCoins = 0,
   earnedCoins = 0,
+  pettedToday = false,
   onEquipAccessory,
   onBuyShopItem,
   onToggleSlimeMotion,
   onSlimeTap,
   onNavigate,
 }) {
-  const [subTab, setSubTab] = useState('inventory'); // 'inventory' | 'shop'
+  const [subTab, setSubTab] = useState('inventory');
   const [buyingId, setBuyingId] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   const uniqueInventory = [...new Set(inventoryIds.filter((id) => SLIME_ACCESSORIES[id]))];
+
+  function handlePetFromWardrobe() {
+    const res = onSlimeTap ? onSlimeTap() : null;
+    if (res?.awardedToday) {
+      setFeedback({
+        type: 'ok',
+        text: '¡Mimo diario completado! Has recibido +10 monedas Slime.',
+      });
+    } else {
+      setFeedback({
+        type: 'info',
+        text: 'Ya recibiste tus +10 monedas por mimar al Slime hoy. ¡Vuelve mañana para otra recompensa!',
+      });
+    }
+  }
 
   async function handlePurchase(item) {
     if (!onBuyShopItem || item.comingSoon) return;
@@ -85,7 +101,7 @@ export default function SlimeWardrobeView({
             className="btn-secondary"
             onClick={() => onNavigate('cabin')}
           >
-            Volver a la cabaña
+            Volver al inicio
           </button>
         </div>
       </div>
@@ -115,15 +131,19 @@ export default function SlimeWardrobeView({
           </p>
 
           <div className="hero-actions">
-            <button type="button" className="btn-secondary" onClick={onSlimeTap}>
-              Mimar al Slime
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={handlePetFromWardrobe}
+            >
+              {pettedToday ? 'Mimo diario reclamado (+10)' : 'Mimar al Slime (+10 monedas)'}
             </button>
             <button
               type="button"
               className="btn-secondary"
               onClick={() => onToggleSlimeMotion(!slimeMotion)}
             >
-              Paseo por la cabaña: {slimeMotion ? 'Activado' : 'Pausado'}
+              Paseo por la pantalla: {slimeMotion ? 'Activado' : 'Pausado'}
             </button>
           </div>
         </div>
@@ -155,7 +175,6 @@ export default function SlimeWardrobeView({
 
       {subTab === 'inventory' ? (
         <div className="wardrobe-grid">
-          {/* Opción base: Sin accesorio */}
           <article
             className={`wardrobe-item-card ${equippedAccessory === 'none' ? 'is-selected' : ''}`}
           >
@@ -199,7 +218,6 @@ export default function SlimeWardrobeView({
         </div>
       ) : (
         <div className="shop-sections-stack">
-          {/* Cómo conseguir monedas */}
           <div className="custom-list-box">
             <div className="field-label">¿Cómo ganar monedas Slime?</div>
             <div className="coin-rules-grid">
@@ -212,7 +230,6 @@ export default function SlimeWardrobeView({
             </div>
           </div>
 
-          {/* 1. Disponibles ahora con monedas */}
           <div className="category-group-label">COMPLEMENTOS DE CABAÑA · DISPONIBLES</div>
           <div className="wardrobe-grid">
             {coinItems.map((item) => {
@@ -247,7 +264,6 @@ export default function SlimeWardrobeView({
             })}
           </div>
 
-          {/* 2. Outfits de series y pelis (Próximamente) */}
           <div className="category-group-label">
             OUTFITS DE PELIS Y SERIES · PRÓXIMAMENTE
           </div>
@@ -263,7 +279,6 @@ export default function SlimeWardrobeView({
             ))}
           </div>
 
-          {/* 3. Edición Especial con efectos (De pago · Próximamente) */}
           <div className="category-group-label">
             EDICIÓN ESPECIAL CON EFECTOS · PRÓXIMAMENTE
           </div>

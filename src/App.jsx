@@ -18,10 +18,13 @@ import {
   evaluateAchievements,
   getSlimeTaps,
   getStoredAccessory,
+  getStoredDailyPetDays,
   getStoredOwnedAccessories,
   getStoredSpentCoins,
+  getTodayDateKey,
   incrementSlimeTaps,
   setStoredAccessory,
+  setStoredDailyPetDays,
   setStoredOwnedAccessories,
   setStoredSpentCoins,
 } from './lib/achievements.js';
@@ -46,7 +49,6 @@ const SLIME_PHRASES = {
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
 const MAIN_TABS = [
-  { id: 'cabin', label: 'Cabaña' },
   { id: 'library', label: 'Explorar y Listas' },
   { id: 'slime', label: 'Slime y Tienda' },
   { id: 'stats', label: 'Estadísticas' },
@@ -73,6 +75,7 @@ export default function App() {
   const [mood, setMood] = useState('happy');
   const [phraseIdx, setPhraseIdx] = useState(0);
   const [slimeTaps, setSlimeTaps] = useState(() => getSlimeTaps());
+  const [dailyPetDays, setDailyPetDays] = useState(() => getStoredDailyPetDays('default'));
   const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
   const [equippedAccessory, setEquippedAccessory] = useState(() =>
     getStoredAccessory('default')
@@ -185,7 +188,7 @@ export default function App() {
     const { data } = await supabase
       .from('profiles')
       .select(
-        'id, username, display_name, avatar_url, role, is_pro, owned_accessories, slime_coins_spent'
+        'id, username, display_name, avatar_url, role, is_pro, owned_accessories, slime_coins_spent, slime_pet_days'
       )
       .eq('id', userId)
       .maybeSingle();
@@ -202,11 +205,19 @@ export default function App() {
         Number(data.slime_coins_spent) || 0,
         getStoredSpentCoins(userId)
       );
+      const mergedPetDays = [
+        ...new Set([
+          ...(Array.isArray(data.slime_pet_days) ? data.slime_pet_days : []),
+          ...getStoredDailyPetDays(userId),
+        ]),
+      ];
       setPurchasedAccessories(mergedOwned);
       setSpentCoins(mergedSpent);
+      setDailyPetDays(mergedPetDays);
     } else {
       setPurchasedAccessories(getStoredOwnedAccessories(userId));
       setSpentCoins(getStoredSpentCoins(userId));
+      setDailyPetDays(getStoredDailyPetDays(userId));
     }
   }, [userId]);
 
@@ -449,6 +460,25 @@ export default function App() {
       const next = (MOOD_CYCLE.indexOf(prev) + 1) % MOOD_CYCLE.length;
       return MOOD_CYCLE[next];
     });
+
+    const today = getTodayDateKey();
+    const alreadyPetted = dailyPetDays.includes(today);
+
+    if (!alreadyPetted) {
+      const nextDays = [...dailyPetDays, today];
+      setDailyPetDays(nextDays);
+      setStoredDailyPetDays(userId || 'default', nextDays);
+      if (supabase && userId) {
+        supabase
+          .from('profiles')
+          .update({ slime_pet_days: nextDays })
+          .eq('id', userId)
+          .then(() => {});
+      }
+      return { awardedToday: true };
+    }
+
+    return { awardedToday: false };
   }
 
   async function handleSignOut() {
@@ -488,8 +518,8 @@ export default function App() {
   const pendingCount = roomItems.filter((i) => i.status === 'pending').length;
   const completedCount = completedItems.length;
   const myVerifiedReviewsCount = roomReviews.filter((r) => r.user_id === userId).length;
+  const pettedToday = dailyPetDays.includes(getTodayDateKey());
 
-  // Cálculo de logros desbloqueados, inventario disponible y monedas
   const evaluatedAchievements = useMemo(() => {
     const moviesDone = completedItems.filter((i) => i.category === 'movie').length;
     const seriesDone = completedItems.filter((i) => i.category === 'series').length;
@@ -529,14 +559,14 @@ export default function App() {
         totalCompleted: completedCount,
         reviewsCount: myVerifiedReviewsCount,
         unlockedAchievementsCount: unlockedAchievements.length,
-        slimeTaps,
+        dailyPetCount: dailyPetDays.length,
       }),
     [
       roomItems.length,
       completedCount,
       myVerifiedReviewsCount,
       unlockedAchievements.length,
-      slimeTaps,
+      dailyPetDays.length,
     ]
   );
 
@@ -560,8 +590,16 @@ export default function App() {
       <main className="app-shell">
         <header className="liquid-card topbar">
           <div className="brand-group">
-            <span className="brand-dot" />
-            <h1 className="brand-title">Mariva Mood</h1>
+            <button
+              type="button"
+              className="brand-home-btn"
+              onClick={() => setActiveView('cabin')}
+              title="Volver al inicio (Cabaña)"
+            >
+              <span className="brand-dot" />
+              <span className="brand-title">Mariva Mood</span>
+            </button>
+
             {session && !isRecovery && activeRoom && (
               <span className="brand-badge">
                 {activeRoom.name} {activeRoom.is_pro ? '· Pro' : ''}
@@ -675,7 +713,7 @@ export default function App() {
           </section>
         ) : activeView === 'cabin' ? (
           <>
-            <section className="liquid-card hero-card">
+            <section className="liquid-card hero-card is-single-col">
               <div>
                 <div className="hero-eyebrow">
                   {activeRoom
@@ -703,20 +741,8 @@ export default function App() {
                   >
                     Personalizar Slime ({availableCoins} monedas)
                   </button>
-                  <button type="button" className="btn-secondary" onClick={handleSlimeTap}>
-                    Mimar al Slime
-                  </button>
                 </div>
               </div>
-
-              <SlimeMascot
-                palette={activePalette}
-                mood={mood}
-                accessory={equippedAccessory}
-                message={currentPhrase}
-                size={196}
-                onInteract={handleSlimeTap}
-              />
             </section>
 
             <RoomsPanel
@@ -774,6 +800,7 @@ export default function App() {
             inventoryIds={inventoryIds}
             availableCoins={availableCoins}
             earnedCoins={earnedCoins}
+            pettedToday={pettedToday}
             onEquipAccessory={handleEquipAccessory}
             onBuyShopItem={handleBuyShopItem}
             onToggleSlimeMotion={handleToggleSlimeMotion}

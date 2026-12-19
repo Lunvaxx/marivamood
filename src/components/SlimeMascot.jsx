@@ -184,10 +184,16 @@ export function SlimeFigure({
   size = 192,
   accessory = 'none',
   flipX = false,
+  lookOffset = { x: 0, y: 0 },
 }) {
   const uid = useId().replace(/:/g, '');
   const accent = palette?.accent || '#b68aff';
   const swatch = palette?.swatch || accent;
+
+  const rawX = Math.max(-4, Math.min(4, Number(lookOffset?.x) || 0));
+  const rawY = Math.max(-3.5, Math.min(3.5, Number(lookOffset?.y) || 0));
+  const eyeX = flipX ? -rawX : rawX;
+  const eyeY = rawY;
 
   return (
     <svg
@@ -231,8 +237,8 @@ export function SlimeFigure({
       <circle cx="58" cy="86" r="3.2" fill="rgba(255, 255, 255, 0.55)" />
 
       {/* Mofletes */}
-      <ellipse cx="64" cy="126" rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
-      <ellipse cx="136" cy="126" rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+      <ellipse cx={64 + eyeX * 0.4} cy={126 + eyeY * 0.4} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+      <ellipse cx={136 + eyeX * 0.4} cy={126 + eyeY * 0.4} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
 
       {/* Ojos según el estado de ánimo */}
       {mood === 'sleepy' ? (
@@ -247,10 +253,10 @@ export function SlimeFigure({
         </>
       ) : (
         <>
-          <circle cx="78" cy="114" r="6.5" fill="#1e1b2e" />
-          <circle cx="80" cy="111.5" r="2.2" fill="#ffffff" />
-          <circle cx="122" cy="114" r="6.5" fill="#1e1b2e" />
-          <circle cx="124" cy="111.5" r="2.2" fill="#ffffff" />
+          <circle cx={78 + eyeX} cy={114 + eyeY} r="6.5" fill="#1e1b2e" />
+          <circle cx={80 + eyeX * 1.15} cy={111.5 + eyeY * 1.15} r="2.2" fill="#ffffff" />
+          <circle cx={122 + eyeX} cy={114 + eyeY} r="6.5" fill="#1e1b2e" />
+          <circle cx={124 + eyeX * 1.15} cy={111.5 + eyeY * 1.15} r="2.2" fill="#ffffff" />
         </>
       )}
 
@@ -275,6 +281,7 @@ export default function SlimeMascot({
   message = '',
   size = 192,
   accessory = 'none',
+  lookOffset,
   onInteract,
 }) {
   const [squishing, setSquishing] = useState(false);
@@ -312,6 +319,7 @@ export default function SlimeMascot({
           mood={mood}
           size={size}
           accessory={accessory}
+          lookOffset={lookOffset}
         />
       </button>
 

@@ -1,7 +1,16 @@
 const SLIME_TAPS_KEY = 'marivamood_slime_taps_v1';
+const DAILY_PET_DAYS_PREFIX = 'marivamood_daily_pets_';
 const ACCESSORY_KEY_PREFIX = 'marivamood_slime_acc_';
 const OWNED_ACC_KEY_PREFIX = 'marivamood_owned_acc_';
 const SPENT_COINS_KEY_PREFIX = 'marivamood_spent_coins_';
+
+export function getTodayDateKey() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export function getSlimeTaps() {
   try {
@@ -20,6 +29,27 @@ export function incrementSlimeTaps() {
     // Ignoramos si el almacenamiento está restringido
   }
   return next;
+}
+
+export function getStoredDailyPetDays(userId = 'default') {
+  try {
+    const raw = localStorage.getItem(`${DAILY_PET_DAYS_PREFIX}${userId || 'default'}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? [...new Set(parsed.filter(Boolean))] : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setStoredDailyPetDays(userId = 'default', days = []) {
+  try {
+    localStorage.setItem(
+      `${DAILY_PET_DAYS_PREFIX}${userId || 'default'}`,
+      JSON.stringify([...new Set(days.filter(Boolean))])
+    );
+  } catch {
+    // Ignoramos si el almacenamiento está restringido
+  }
 }
 
 export function getStoredAccessory(roomId = 'default') {
@@ -167,7 +197,6 @@ export const SLIME_ACCESSORIES = {
 };
 
 export const SHOP_ITEMS = [
-  // Colección base canjeable ya con monedas
   {
     id: 'scarf',
     section: 'coins',
@@ -198,8 +227,6 @@ export const SHOP_ITEMS = [
     comingSoon: false,
     isPaidSpecial: false,
   },
-
-  // Outfits característicos de series y pelis (Próximamente)
   {
     id: 'soon_ghibli_forest',
     section: 'series_movies',
@@ -240,14 +267,12 @@ export const SHOP_ITEMS = [
     comingSoon: true,
     isPaidSpecial: false,
   },
-
-  // Ediciones muy especiales con efectos avanzados (De pago · Próximamente)
   {
     id: 'fx_aurora_slime',
     section: 'special_fx',
     title: 'Slime Aurora Boreal (Efecto Reactivo)',
     subtitle: 'Edición Especial · De pago',
-    desc: 'Cambia de matiz iridiscente al caminar y deja ondas de aurora tras cada salto.',
+    desc: 'Cambia de matiz iridiscente al caminar y deja ondas de aurora tras cada paso.',
     priceLabel: 'Edición Especial · Próximamente',
     comingSoon: true,
     isPaidSpecial: true,
@@ -269,7 +294,7 @@ export const COIN_RULES = [
   { label: 'Completar una película, serie o plan', coins: '+15 monedas' },
   { label: 'Añadir una ficha nueva a la sala', coins: '+5 monedas' },
   { label: 'Desbloquear un logro de la cabaña', coins: '+30 monedas' },
-  { label: 'Mimar al Slime (cada 10 caricias)', coins: '+2 monedas' },
+  { label: 'Mimar al Slime (1 vez al día)', coins: '+10 monedas' },
 ];
 
 export function calculateEarnedCoins({
@@ -277,14 +302,14 @@ export function calculateEarnedCoins({
   totalCompleted = 0,
   reviewsCount = 0,
   unlockedAchievementsCount = 0,
-  slimeTaps = 0,
+  dailyPetCount = 0,
 }) {
   const fromItems = Math.max(0, totalItems) * 5;
   const fromCompleted = Math.max(0, totalCompleted) * 15;
   const fromReviews = Math.max(0, reviewsCount) * 25;
   const fromAchievements = Math.max(0, unlockedAchievementsCount) * 30;
-  const fromTaps = Math.min(50, Math.floor(Math.max(0, slimeTaps) / 10)) * 2;
-  return fromItems + fromCompleted + fromReviews + fromAchievements + fromTaps;
+  const fromDailyPets = Math.max(0, dailyPetCount) * 10;
+  return fromItems + fromCompleted + fromReviews + fromAchievements + fromDailyPets;
 }
 
 export const ACHIEVEMENT_CATEGORIES = [
@@ -299,7 +324,6 @@ export const ACHIEVEMENT_CATEGORIES = [
 ];
 
 export const ACHIEVEMENTS_CATALOG = [
-  // 1. Colección y sala (5)
   {
     id: 'col_1',
     category: 'collection',
@@ -347,8 +371,6 @@ export const ACHIEVEMENTS_CATALOG = [
     metric: 'totalItems',
     reward: '+30 monedas Slime',
   },
-
-  // 2. Completadas totales (5)
   {
     id: 'done_1',
     category: 'completed',
@@ -397,8 +419,6 @@ export const ACHIEVEMENTS_CATALOG = [
     reward: 'Corona celestial animada (Inventario)',
     accessoryId: 'celestial_crown',
   },
-
-  // 3. Maratón de cine (5)
   {
     id: 'mov_1',
     category: 'movies',
@@ -445,8 +465,6 @@ export const ACHIEVEMENTS_CATALOG = [
     metric: 'moviesDone',
     reward: '+30 monedas Slime',
   },
-
-  // 4. Series y anime (5)
   {
     id: 'ser_1',
     category: 'series',
@@ -494,8 +512,6 @@ export const ACHIEVEMENTS_CATALOG = [
     metric: 'seriesDone',
     reward: '+30 monedas Slime',
   },
-
-  // 5. Planes y experiencias (5)
   {
     id: 'plan_1',
     category: 'plans',
@@ -542,8 +558,6 @@ export const ACHIEVEMENTS_CATALOG = [
     metric: 'plansDone',
     reward: '+30 monedas Slime',
   },
-
-  // 6. Tiempo compartido en horas (5)
   {
     id: 'hrs_2',
     category: 'hours',
@@ -589,8 +603,6 @@ export const ACHIEVEMENTS_CATALOG = [
     metric: 'totalHours',
     reward: '+30 monedas Slime',
   },
-
-  // 7. Reseñas verificadas (5)
   {
     id: 'rev_1',
     category: 'reviews',
@@ -637,8 +649,6 @@ export const ACHIEVEMENTS_CATALOG = [
     metric: 'reviewsCount',
     reward: '+30 monedas Slime',
   },
-
-  // 8. Vínculo con el Slime (5)
   {
     id: 'slime_5',
     category: 'slime',

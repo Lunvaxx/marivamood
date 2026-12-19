@@ -2480,25 +2480,64 @@ html.has-slime-cursor * {
   color: #fda4af;
 }
 
-/* ---------- Slime paseante por el suelo de la cabaña ---------- */
+/* ---------- Botón de inicio en la marca Mariva Mood ---------- */
+.brand-home-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  margin: -6px -10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 180ms ease, transform 180ms ease;
+}
+
+.brand-home-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.brand-home-btn:active {
+  transform: scale(0.98);
+}
+
+.hero-card.is-single-col {
+  grid-template-columns: 1fr;
+}
+
+/* ---------- Slime paseante libre por toda la pantalla ---------- */
 .roaming-slime-track {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 8px;
-  height: 92px;
+  inset: 0;
   pointer-events: none;
-  z-index: 15;
+  z-index: 25;
+  overflow: hidden;
 }
 
 .roaming-slime-actor {
   position: absolute;
-  bottom: 0;
+  top: 0;
   left: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
+  transform-origin: center bottom;
   will-change: transform;
+}
+
+.roaming-slime-bubble {
+  margin-bottom: 4px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--text-main);
+  font-size: 0.74rem;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
 }
 
 .roaming-slime-bubble {
