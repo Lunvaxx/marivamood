@@ -14,10 +14,12 @@ export default function SettingsView({
   paletteId,
   themeMode,
   slimeMood,
+  slimeCursorEnabled = true,
   manifestState,
   onSelectPalette,
   onSelectMode,
   onSlimeMoodChange,
+  onToggleSlimeCursor,
   onCheckManifest,
   onProfileUpdated,
   onBackToCabin,
@@ -104,7 +106,9 @@ export default function SettingsView({
     setFeedback(null);
 
     try {
-      const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+      const ext =
+        (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') ||
+        'png';
       const filePath = `${userId}/avatar-${Date.now()}.${ext}`;
 
       const { error: uploadErr } = await supabase.storage
@@ -230,7 +234,8 @@ export default function SettingsView({
           <div>
             <h2 className="panel-title">Personalizar cabaña y Slime</h2>
             <p className="panel-subtitle">
-              Elige entre modo Día o Noche, cambia la paleta de color y ajusta el ánimo del Slime.
+              Elige entre modo Día o Noche, cambia la paleta de color, ajusta el ánimo del Slime y
+              el cursor gelatinoso.
             </p>
           </div>
           <button type="button" className="btn-secondary" onClick={onBackToCabin}>
@@ -254,6 +259,26 @@ export default function SettingsView({
               onClick={() => onSelectMode('day')}
             >
               Modo Día
+            </button>
+          </div>
+        </div>
+
+        <div className="field-group">
+          <span className="field-label">Cursor Slime en ordenador</span>
+          <div className="filter-pills">
+            <button
+              type="button"
+              className={`chip chip-btn ${slimeCursorEnabled ? 'is-active' : ''}`}
+              onClick={() => onToggleSlimeCursor && onToggleSlimeCursor(true)}
+            >
+              Cursor Slime activado
+            </button>
+            <button
+              type="button"
+              className={`chip chip-btn ${!slimeCursorEnabled ? 'is-active' : ''}`}
+              onClick={() => onToggleSlimeCursor && onToggleSlimeCursor(false)}
+            >
+              Cursor normal
             </button>
           </div>
         </div>

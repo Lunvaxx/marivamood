@@ -7,9 +7,11 @@ import RoomItemsPanel from './components/RoomItemsPanel.jsx';
 import RoomsPanel from './components/RoomsPanel.jsx';
 import SearchProbe from './components/SearchProbe.jsx';
 import SettingsView from './components/SettingsView.jsx';
+import SlimeCursor from './components/SlimeCursor.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
 import StatsView from './components/StatsView.jsx';
 import UserMenu from './components/UserMenu.jsx';
+import { getSlimeTaps, incrementSlimeTaps } from './lib/achievements.js';
 import { applyTheme, getInitialPreferences, getPaletteById } from './lib/palettes.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 
@@ -36,8 +38,18 @@ const MAIN_TABS = [
   { id: 'stats', label: 'Estadísticas' },
 ];
 
+const CURSOR_PREF_KEY = 'marivamood_slime_cursor';
+
 function activeRoomStorageKey(userId) {
   return `marivamood_active_room_${userId}`;
+}
+
+function getInitialCursorPref() {
+  try {
+    return localStorage.getItem(CURSOR_PREF_KEY) !== 'off';
+  } catch {
+    return true;
+  }
 }
 
 export default function App() {
@@ -46,6 +58,8 @@ export default function App() {
   const [themeMode, setThemeMode] = useState(initial.theme);
   const [mood, setMood] = useState('happy');
   const [phraseIdx, setPhraseIdx] = useState(0);
+  const [slimeTaps, setSlimeTaps] = useState(() => getSlimeTaps());
+  const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
 
   // Vistas: 'cabin' | 'library' | 'stats' | 'settings' | 'customize' | 'achievements' | 'admin'
   const [activeView, setActiveView] = useState('cabin');
@@ -296,7 +310,17 @@ export default function App() {
     handleSelectMode(themeMode === 'night' ? 'day' : 'night');
   }
 
+  function handleToggleSlimeCursor(nextEnabled) {
+    setSlimeCursorEnabled(nextEnabled);
+    try {
+      localStorage.setItem(CURSOR_PREF_KEY, nextEnabled ? 'on' : 'off');
+    } catch {
+      // Ignoramos si no hay almacenamiento
+    }
+  }
+
   function handleSlimeTap() {
+    setSlimeTaps(incrementSlimeTaps());
     setPhraseIdx((prev) => prev + 1);
     setMood((prev) => {
       const next = (MOOD_CYCLE.indexOf(prev) + 1) % MOOD_CYCLE.length;
@@ -342,6 +366,7 @@ export default function App() {
 
   return (
     <>
+      <SlimeCursor enabled={slimeCursorEnabled} />
       <CabinScene />
 
       <main className="app-shell">
@@ -550,6 +575,7 @@ export default function App() {
             mode={activeView}
             activeRoom={activeRoom}
             items={roomItems}
+            slimeTaps={slimeTaps}
             onNavigate={setActiveView}
           />
         ) : activeView === 'admin' && profile?.role === 'admin' ? (
@@ -569,10 +595,12 @@ export default function App() {
             paletteId={paletteId}
             themeMode={themeMode}
             slimeMood={mood}
+            slimeCursorEnabled={slimeCursorEnabled}
             manifestState={manifestState}
             onSelectPalette={handleSelectPalette}
             onSelectMode={handleSelectMode}
             onSlimeMoodChange={setMood}
+            onToggleSlimeCursor={handleToggleSlimeCursor}
             onCheckManifest={handleCheckManifest}
             onProfileUpdated={(updated) => setProfile(updated)}
             onBackToCabin={() => setActiveView('cabin')}

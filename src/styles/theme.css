@@ -2161,6 +2161,186 @@ html[data-theme='day'] .ember {
   border-color: var(--accent);
 }
 
+/* ---------- Cursor Slime personalizado ---------- */
+html.has-slime-cursor,
+html.has-slime-cursor * {
+  cursor: none !important;
+}
+
+.slime-cursor-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.slime-cursor-layer.is-visible {
+  opacity: 1;
+}
+
+.slime-cursor-head,
+.slime-cursor-tail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.slime-cursor-svg {
+  display: block;
+  transform-origin: 4px 4px;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.35));
+  transition: transform 0.18s var(--ease-liquid);
+}
+
+.slime-cursor-head.is-hover .slime-cursor-svg {
+  transform: scale(1.14) rotate(-3deg);
+}
+
+.slime-cursor-head.is-pressed .slime-cursor-svg {
+  transform: scale(0.84, 0.94) rotate(4deg);
+}
+
+/* ---------- Tarjetas de logros por categoría ---------- */
+.ach-sections-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  margin-top: 6px;
+}
+
+.ach-section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ach-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+
+.ach-section-title {
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.ach-section-count {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.ach-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ach-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--pill-bg);
+  border: 1px solid var(--glass-border);
+  transition: border-color 0.25s var(--ease-liquid), background 0.25s var(--ease-liquid);
+}
+
+.ach-card.is-unlocked {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ach-lock-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--glass-border);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.ach-card.is-unlocked .ach-lock-box {
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-color: transparent;
+}
+
+.ach-card-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ach-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ach-card-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.ach-card-desc {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.ach-reward-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-border);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ach-card.is-unlocked .ach-reward-pill {
+  border-color: var(--accent);
+  color: var(--text-main);
+}
+
+.ach-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ach-track {
+  margin: 0;
+  height: 5px;
+}
+
+.ach-fraction {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
 @media (max-width: 780px) {
   .topbar {
     border-radius: 24px;

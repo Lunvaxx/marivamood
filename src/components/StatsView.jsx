@@ -1,11 +1,19 @@
+import { useMemo, useState } from 'react';
+import {
+  ACHIEVEMENT_CATEGORIES,
+  evaluateAchievements,
+} from '../lib/achievements.js';
 import { getCategoryLabel } from '../lib/categories.js';
 
 export default function StatsView({
   mode, // 'stats' | 'achievements'
   activeRoom,
   items,
+  slimeTaps = 0,
   onNavigate,
 }) {
+  const [selectedAchCat, setSelectedAchCat] = useState('all');
+
   const completed = items.filter((i) => i.status === 'completed');
   const inProgress = items.filter((i) => i.status === 'in_progress');
   const pending = items.filter((i) => i.status === 'pending');
@@ -20,7 +28,24 @@ export default function StatsView({
     (acc, item) => acc + (Number(item.duration_minutes) || 0),
     0
   );
-  const totalHours = (totalMinutes / 60).toFixed(1);
+  const totalHoursNum = totalMinutes / 60;
+  const totalHours = totalHoursNum.toFixed(1);
+
+  const evaluatedAchievements = useMemo(
+    () =>
+      evaluateAchievements({
+        totalItems: items.length,
+        totalCompleted: completed.length,
+        moviesDone,
+        seriesDone,
+        plansDone,
+        totalHours: Math.floor(totalHoursNum),
+        slimeTaps,
+      }),
+    [items.length, completed.length, moviesDone, seriesDone, plansDone, totalHoursNum, slimeTaps]
+  );
+
+  const unlockedTotal = evaluatedAchievements.filter((a) => a.unlocked).length;
 
   const byCategoryMap = new Map();
   for (const item of items) {
@@ -33,58 +58,22 @@ export default function StatsView({
     (a, b) => b[1].total - a[1].total
   );
 
-  const milestones = [
-    {
-      id: 'first_item',
-      title: 'Primera semilla',
-      desc: 'Guarda al menos 1 ficha en la sala.',
-      current: Math.min(items.length, 1),
-      target: 1,
-      reward: 'Lazo clásico del Slime',
-    },
-    {
-      id: 'five_movies',
-      title: 'Maratón de cine',
-      desc: 'Completa 5 películas en la sala.',
-      current: Math.min(moviesDone, 5),
-      target: 5,
-      reward: 'Gafas de cine 3D',
-    },
-    {
-      id: 'three_series',
-      title: 'Enganchadas a la pantalla',
-      desc: 'Completa 3 series en la sala.',
-      current: Math.min(seriesDone, 3),
-      target: 3,
-      reward: 'Auriculares cozy',
-    },
-    {
-      id: 'five_plans',
-      title: 'Cómplices de planes',
-      desc: 'Completa 5 planes o actividades.',
-      current: Math.min(plansDone, 5),
-      target: 5,
-      reward: 'Boina de exploradora',
-    },
-    {
-      id: 'ten_completed',
-      title: 'Colección de recuerdos',
-      desc: 'Completa 10 fichas en total.',
-      current: Math.min(completed.length, 10),
-      target: 10,
-      reward: 'Corona dorada del Slime',
-    },
-  ];
-
   if (mode === 'achievements') {
+    const visibleCategories =
+      selectedAchCat === 'all'
+        ? ACHIEVEMENT_CATEGORIES
+        : ACHIEVEMENT_CATEGORIES.filter((c) => c.id === selectedAchCat);
+
     return (
       <section className="liquid-card panel-card">
         <div className="panel-header-row">
           <div>
-            <h2 className="panel-title">Logros y accesorios del Slime</h2>
+            <h2 className="panel-title">
+              Logros y accesorios ({unlockedTotal}/{evaluatedAchievements.length})
+            </h2>
             <p className="panel-subtitle">
-              Completa películas, series y planes (y pronto reseñas verificadas) para desbloquear
-              complementos para el Slime.
+              Progreso de largo recorrido en la cabaña: desde vuestras primeras fichas hasta
+              hitos de cientos de obras, horas y mimos al Slime.
             </p>
           </div>
           <button
@@ -96,35 +85,108 @@ export default function StatsView({
           </button>
         </div>
 
-        <div className="stats-kpi-grid">
-          {milestones.map((m) => {
-            const unlocked = m.current >= m.target;
-            const pct = Math.round((m.current / m.target) * 100);
+        <div className="filter-pills">
+          <button
+            type="button"
+            className={`chip chip-btn ${selectedAchCat === 'all' ? 'is-active' : ''}`}
+            onClick={() => setSelectedAchCat('all')}
+          >
+            Todos ({unlockedTotal}/{evaluatedAchievements.length})
+          </button>
+          {ACHIEVEMENT_CATEGORIES.map((cat) => {
+            const catItems = evaluatedAchievements.filter((a) => a.category === cat.id);
+            const catUnlocked = catItems.filter((a) => a.unlocked).length;
             return (
-              <article
-                key={m.id}
-                className={`search-result-item ${unlocked ? 'is-unlocked-card' : ''}`}
+              <button
+                key={cat.id}
+                type="button"
+                className={`chip chip-btn ${selectedAchCat === cat.id ? 'is-active' : ''}`}
+                onClick={() => setSelectedAchCat(cat.id)}
               >
-                <div className="search-result-header">
-                  <div>
-                    <div className="search-result-title">{m.title}</div>
-                    <div className="search-result-meta">{m.desc}</div>
-                  </div>
-                  <span className={`status-pill ${unlocked ? 'is-ok' : ''}`}>
-                    {unlocked ? 'Desbloqueado' : `${m.current}/${m.target}`}
-                  </span>
-                </div>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${pct}%` }} />
-                </div>
-                <div className="search-result-meta">Recompensa: {m.reward}</div>
-              </article>
+                {cat.label} ({catUnlocked}/{catItems.length})
+              </button>
             );
           })}
         </div>
 
-        <div className="form-alert is-info">
-          En la siguiente fase conectaremos el apartado de <strong>reseñas con mínimo de palabras</strong> y el equipamiento visual de cada accesorio sobre el Slime.
+        <div className="ach-sections-stack">
+          {visibleCategories.map((cat) => {
+            const groupItems = evaluatedAchievements.filter((a) => a.category === cat.id);
+            const groupUnlocked = groupItems.filter((a) => a.unlocked).length;
+
+            return (
+              <div key={cat.id} className="ach-section-block">
+                <div className="ach-section-head">
+                  <span className="ach-section-title">{cat.label}</span>
+                  <span className="ach-section-count">
+                    {groupUnlocked}/{groupItems.length}
+                  </span>
+                </div>
+
+                <div className="ach-cards-list">
+                  {groupItems.map((ach) => (
+                    <article
+                      key={ach.id}
+                      className={`ach-card ${ach.unlocked ? 'is-unlocked' : ''}`}
+                    >
+                      <div className="ach-lock-box" aria-hidden="true">
+                        {ach.unlocked ? (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                            <path
+                              d="M12 3L14.7 8.5L20.8 9.4L16.4 13.7L17.4 19.8L12 16.9L6.6 19.8L7.6 13.7L3.2 9.4L9.3 8.5L12 3Z"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        ) : (
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                            <rect
+                              x="5"
+                              y="11"
+                              width="14"
+                              height="10"
+                              rx="2.5"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                            />
+                            <path
+                              d="M8 11V7.5C8 5.3 9.8 3.5 12 3.5C14.2 3.5 16 5.3 16 7.5V11"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        )}
+                      </div>
+
+                      <div className="ach-card-body">
+                        <div className="ach-card-top">
+                          <div>
+                            <div className="ach-card-title">{ach.title}</div>
+                            <div className="ach-card-desc">{ach.desc}</div>
+                          </div>
+                          <span className="ach-reward-pill">{ach.reward}</span>
+                        </div>
+
+                        <div className="ach-progress-row">
+                          <div className="progress-track ach-track">
+                            <div
+                              className="progress-fill"
+                              style={{ width: `${ach.pct}%` }}
+                            />
+                          </div>
+                          <span className="ach-fraction">
+                            {ach.current}/{ach.target}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
     );
@@ -146,7 +208,7 @@ export default function StatsView({
           className="btn-secondary"
           onClick={() => onNavigate('achievements')}
         >
-          Ver logros
+          Ver logros ({unlockedTotal}/{evaluatedAchievements.length})
         </button>
       </div>
 
