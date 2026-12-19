@@ -44,10 +44,18 @@ export function normalizeForMatch(value) {
     .trim();
 }
 
+function cleanEnvToken(value) {
+  return String(value || '')
+    .trim()
+    .replace(/^["'`“”]+|["'`“”]+$/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .trim();
+}
+
 function getProviderConfig(prefix) {
-  const url = String(process.env[`${prefix}_API_URL`] || '').trim();
-  const apiKey = String(process.env[`${prefix}_API_KEY`] || '').trim();
-  const model = String(process.env[`${prefix}_MODEL`] || '').trim();
+  const url = cleanEnvToken(process.env[`${prefix}_API_URL`]);
+  const apiKey = cleanEnvToken(process.env[`${prefix}_API_KEY`]);
+  const model = cleanEnvToken(process.env[`${prefix}_MODEL`]);
 
   if (!url || !apiKey || !model) return null;
   if (!url.startsWith('https://')) return null;
