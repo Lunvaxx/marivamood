@@ -10,6 +10,7 @@ export default function SlimeWardrobeView({
   palette,
   mood,
   slimeMotion = true,
+  followCursor = true,
   equippedAccessory = 'none',
   inventoryIds = [],
   availableCoins = 0,
@@ -18,6 +19,7 @@ export default function SlimeWardrobeView({
   onEquipAccessory,
   onBuyShopItem,
   onToggleSlimeMotion,
+  onToggleFollowCursor,
   onSlimeTap,
   onNavigate,
 }) {
@@ -141,9 +143,16 @@ export default function SlimeWardrobeView({
             <button
               type="button"
               className="btn-secondary"
+              onClick={() => onToggleFollowCursor && onToggleFollowCursor(!followCursor)}
+            >
+              Seguir cursor: {followCursor ? 'Activado' : 'Paseo libre'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
               onClick={() => onToggleSlimeMotion(!slimeMotion)}
             >
-              Paseo por la pantalla: {slimeMotion ? 'Activado' : 'Pausado'}
+              Movimiento: {slimeMotion ? 'Activado' : 'Pausado'}
             </button>
           </div>
         </div>

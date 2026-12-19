@@ -55,6 +55,7 @@ const MAIN_TABS = [
 ];
 
 const CURSOR_PREF_KEY = 'marivamood_slime_cursor';
+const FOLLOW_CURSOR_KEY = 'marivamood_slime_follow';
 
 function activeRoomStorageKey(userId) {
   return `marivamood_active_room_${userId}`;
@@ -63,6 +64,14 @@ function activeRoomStorageKey(userId) {
 function getInitialCursorPref() {
   try {
     return localStorage.getItem(CURSOR_PREF_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function getInitialFollowPref() {
+  try {
+    return localStorage.getItem(FOLLOW_CURSOR_KEY) !== 'off';
   } catch {
     return true;
   }
@@ -77,6 +86,7 @@ export default function App() {
   const [slimeTaps, setSlimeTaps] = useState(() => getSlimeTaps());
   const [dailyPetDays, setDailyPetDays] = useState(() => getStoredDailyPetDays('default'));
   const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
+  const [followCursor, setFollowCursor] = useState(() => getInitialFollowPref());
   const [equippedAccessory, setEquippedAccessory] = useState(() =>
     getStoredAccessory('default')
   );
@@ -407,6 +417,15 @@ export default function App() {
     }
   }
 
+  function handleToggleFollowCursor(nextFollow) {
+    setFollowCursor(nextFollow);
+    try {
+      localStorage.setItem(FOLLOW_CURSOR_KEY, nextFollow ? 'on' : 'off');
+    } catch {
+      // Ignoramos si el almacenamiento está restringido
+    }
+  }
+
   async function handleBuyShopItem(shopItem) {
     const nextOwned = [...new Set([...purchasedAccessories, shopItem.id])];
     const nextSpent = spentCoins + shopItem.price;
@@ -580,6 +599,7 @@ export default function App() {
       {session && !isRecovery && (
         <RoamingSlime
           enabled={slimeMotion}
+          followCursor={followCursor}
           palette={activePalette}
           mood={mood}
           accessory={equippedAccessory}
@@ -796,6 +816,7 @@ export default function App() {
             palette={activePalette}
             mood={mood}
             slimeMotion={slimeMotion}
+            followCursor={followCursor}
             equippedAccessory={equippedAccessory}
             inventoryIds={inventoryIds}
             availableCoins={availableCoins}
@@ -804,6 +825,7 @@ export default function App() {
             onEquipAccessory={handleEquipAccessory}
             onBuyShopItem={handleBuyShopItem}
             onToggleSlimeMotion={handleToggleSlimeMotion}
+            onToggleFollowCursor={handleToggleFollowCursor}
             onSlimeTap={handleSlimeTap}
             onNavigate={setActiveView}
           />

@@ -2526,16 +2526,20 @@ html.has-slime-cursor * {
   position: absolute;
   top: 0;
   left: 0;
+  width: 76px;
+  height: 76px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  transform-origin: 50% 29%;
+  justify-content: center;
+  transform-origin: 38px 20px;
   will-change: transform;
+  transition: none !important;
   user-select: none;
   -webkit-user-select: none;
 }
 
 .slime-grab-btn {
+  transition: none !important;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -2543,7 +2547,10 @@ html.has-slime-cursor * {
 }
 
 .roaming-slime-bubble {
-  margin-bottom: 4px;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
   padding: 5px 10px;
   border-radius: 999px;
   background: var(--card-bg);
@@ -2551,6 +2558,7 @@ html.has-slime-cursor * {
   color: var(--text-main);
   font-size: 0.74rem;
   white-space: nowrap;
+  pointer-events: none;
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
 }
 
