@@ -3678,3 +3678,26 @@ html[data-theme='day']::-webkit-scrollbar-thumb:hover {
   color: var(--text-main);
 }
 
+/* ---------- Ajuste responsive de la pantalla de inicio en móvil ---------- */
+@media (max-width: 860px) {
+  .auth-layout {
+    grid-template-columns: 1fr !important;
+    gap: 14px;
+  }
+
+  .hero-intro-card {
+    align-items: center;
+    text-align: center;
+  }
+
+  .hero-intro-card .hero-heading,
+  .hero-intro-card .hero-copy {
+    max-width: 100%;
+  }
+
+  .slime-bubble {
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+}
+

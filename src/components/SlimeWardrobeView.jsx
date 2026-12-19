@@ -9,8 +9,6 @@ import { SlimeFigure } from './SlimeMascot.jsx';
 export default function SlimeWardrobeView({
   palette,
   mood,
-  slimeMotion = true,
-  followCursor = true,
   equippedAccessory = 'none',
   inventoryIds = [],
   availableCoins = 0,
@@ -18,8 +16,6 @@ export default function SlimeWardrobeView({
   pettedToday = false,
   onEquipAccessory,
   onBuyShopItem,
-  onToggleSlimeMotion,
-  onToggleFollowCursor,
   onSlimeTap,
   onNavigate,
 }) {
@@ -139,20 +135,6 @@ export default function SlimeWardrobeView({
               onClick={handlePetFromWardrobe}
             >
               {pettedToday ? 'Mimo diario reclamado (+10)' : 'Mimar al Slime (+10 monedas)'}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => onToggleFollowCursor && onToggleFollowCursor(!followCursor)}
-            >
-              Seguir cursor: {followCursor ? 'Activado' : 'Paseo libre'}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => onToggleSlimeMotion(!slimeMotion)}
-            >
-              Movimiento: {slimeMotion ? 'Activado' : 'Pausado'}
             </button>
           </div>
         </div>

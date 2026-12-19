@@ -13,12 +13,10 @@ export default function SettingsView({
   profile,
   paletteId,
   themeMode,
-  slimeMood,
   slimeCursorEnabled = true,
   manifestState,
   onSelectPalette,
   onSelectMode,
-  onSlimeMoodChange,
   onToggleSlimeCursor,
   onCheckManifest,
   onProfileUpdated,
@@ -234,8 +232,7 @@ export default function SettingsView({
           <div>
             <h2 className="panel-title">Personalizar cabaña y Slime</h2>
             <p className="panel-subtitle">
-              Elige entre modo Día o Noche, cambia la paleta de color, ajusta el ánimo del Slime y
-              el cursor gelatinoso.
+              Elige entre modo Día o Noche, cambia la paleta de color y el cursor gelatinoso.
             </p>
           </div>
           <button type="button" className="btn-secondary" onClick={onBackToCabin}>
@@ -280,27 +277,6 @@ export default function SettingsView({
             >
               Cursor normal
             </button>
-          </div>
-        </div>
-
-        <div className="field-group">
-          <span className="field-label">Ánimo actual del Slime</span>
-          <div className="filter-pills">
-            {[
-              { id: 'happy', label: 'Contento' },
-              { id: 'excited', label: 'Entusiasmado' },
-              { id: 'calm', label: 'Tranquilo' },
-              { id: 'sleepy', label: 'Dormilón' },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={`chip chip-btn ${slimeMood === m.id ? 'is-active' : ''}`}
-                onClick={() => onSlimeMoodChange(m.id)}
-              >
-                {m.label}
-              </button>
-            ))}
           </div>
         </div>
 
