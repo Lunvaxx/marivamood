@@ -2517,6 +2517,11 @@ html.has-slime-cursor * {
   overflow: hidden;
 }
 
+html.has-slime-cursor,
+html.has-slime-cursor * {
+  cursor: none !important;
+}
+
 .roaming-slime-actor {
   position: absolute;
   top: 0;
@@ -2524,7 +2529,7 @@ html.has-slime-cursor * {
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform-origin: center bottom;
+  transform-origin: 50% 29%;
   will-change: transform;
   user-select: none;
   -webkit-user-select: none;
