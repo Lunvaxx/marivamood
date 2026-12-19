@@ -3340,3 +3340,47 @@ html.has-slime-cursor * {
   }
 }
 
+/* ---------- Barra de desplazamiento principal de la página ---------- */
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.24) #070b16;
+  }
+
+  html[data-theme='day'] {
+    scrollbar-color: rgba(15, 23, 42, 0.24) #e2ecf9;
+  }
+}
+
+html::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+html::-webkit-scrollbar-track {
+  background: #070b16;
+}
+
+html::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  border: 2px solid #070b16;
+}
+
+html::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+html[data-theme='day']::-webkit-scrollbar-track {
+  background: #e2ecf9;
+}
+
+html[data-theme='day']::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.22);
+  border: 2px solid #e2ecf9;
+}
+
+html[data-theme='day']::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
