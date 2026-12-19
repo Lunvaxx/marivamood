@@ -21,61 +21,6 @@ function readAccentRgb() {
   return '182, 138, 255';
 }
 
-function buildRearBridge(trail, cur, now) {
-  const last = trail[trail.length - 1];
-  const prev = trail.length >= 2 ? trail[trail.length - 2] : last;
-
-  // Punto oculto bajo el centro sólido de la flecha y guía alineada con la muesca trasera
-  const p3 = { x: cur.x + 12.2, y: cur.y + 12.2 };
-  const p2 = { x: cur.x + 21.5, y: cur.y + 21.5 };
-
-  const segDx = last.x - prev.x;
-  const segDy = last.y - prev.y;
-  const segLen = Math.hypot(segDx, segDy);
-  const distToNotch = Math.hypot(p2.x - last.x, p2.y - last.y);
-  const handle = Math.min(14, distToNotch * 0.45);
-
-  const p1 =
-    segLen > 0.5
-      ? {
-          x: last.x + (segDx / segLen) * handle,
-          y: last.y + (segDy / segLen) * handle,
-        }
-      : {
-          x: (last.x + p2.x) * 0.5,
-          y: (last.y + p2.y) * 0.5,
-        };
-
-  const bridge = [];
-  const steps = 5;
-  for (let s = 1; s <= steps; s += 1) {
-    const t = s / steps;
-    const mt = 1 - t;
-    const x =
-      mt * mt * mt * last.x +
-      3 * mt * mt * t * p1.x +
-      3 * mt * t * t * p2.x +
-      t * t * t * p3.x;
-    const y =
-      mt * mt * mt * last.y +
-      3 * mt * mt * t * p1.y +
-      3 * mt * t * t * p2.y +
-      t * t * t * p3.y;
-
-    bridge.push({
-      x,
-      y,
-      born: now,
-      // Se estrecha al entrar en la muesca para quedar 100% cubierto por la flecha
-      baseRadius: last.baseRadius * (1 - t * 0.52),
-      phase: 0,
-      locked: true,
-    });
-  }
-
-  return bridge;
-}
-
 function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0) {
   if (points.length < 3) return false;
 
@@ -98,13 +43,16 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
     const ageRatio = Math.max(0, 1 - (now - p.born) / TRAIL_LIFETIME_MS);
     const posRatio = i / lastIdx;
 
-    const envelope = p.locked
-      ? (0.3 + 0.7 * Math.pow(posRatio, 0.7)) * Math.pow(ageRatio, 0.65)
-      : (0.26 + 0.74 * Math.pow(posRatio, 0.75)) * Math.pow(ageRatio, 0.65);
+    // Se afina al entrar bajo el centro de la flecha y termina en gota en la cola
+    const headTaper = posRatio > 0.82 ? 1 - ((posRatio - 0.82) / 0.18) * 0.65 : 1;
+    const envelope =
+      (0.24 + 0.76 * Math.pow(posRatio, 0.72)) *
+      Math.pow(ageRatio, 0.65) *
+      headTaper;
 
-    const tensionWave = p.locked
-      ? 1
-      : 1 + 0.3 * Math.sin(posRatio * 13 - now * 0.0085 + p.phase);
+    const waveDamp = 1 - Math.pow(posRatio, 2.2);
+    const tensionWave =
+      1 + 0.34 * waveDamp * Math.sin(posRatio * 13 - now * 0.0085 + p.phase);
 
     const halfW = Math.max(0.25, p.baseRadius * widthScale * envelope * tensionWave);
     if (i === 0) tailHalfW = halfW;
@@ -127,8 +75,10 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
 
   const lastLeft = left[left.length - 1];
   const lastRight = right[right.length - 1];
+  const tip = points[lastIdx];
+
   ctx.lineTo(lastLeft.x, lastLeft.y);
-  ctx.lineTo(lastRight.x, lastRight.y);
+  ctx.quadraticCurveTo(tip.x + offsetX, tip.y + offsetY, lastRight.x, lastRight.y);
 
   for (let i = right.length - 2; i >= 1; i -= 1) {
     const midX = (right[i].x + right[i - 1].x) * 0.5;
@@ -163,7 +113,7 @@ export default function SlimeCursor({ enabled = true }) {
   const visibleRef = useRef(false);
   const accentRgbRef = useRef('182, 138, 255');
   const cursorPosRef = useRef({ x: -100, y: -100 });
-  const lastRearRef = useRef(null);
+  const lastSpawnRef = useRef(null);
   const trailRef = useRef([]);
   const rafRef = useRef(0);
 
@@ -227,14 +177,14 @@ export default function SlimeCursor({ enabled = true }) {
         setVisible(true);
       }
 
-      // Salida situada justo detrás de las alas posteriores de la flecha
-      const rx = clientX + 21;
-      const ry = clientY + 21;
-      const prev = lastRearRef.current;
+      // Centro geométrico cubierto por el cuerpo opaco de la flecha
+      const cx = clientX + 11.5;
+      const cy = clientY + 11.5;
+      const prev = lastSpawnRef.current;
 
       if (prev) {
-        const dx = rx - prev.x;
-        const dy = ry - prev.y;
+        const dx = cx - prev.x;
+        const dy = cy - prev.y;
         const dist = Math.hypot(dx, dy);
 
         if (dist >= 2.5) {
@@ -254,15 +204,15 @@ export default function SlimeCursor({ enabled = true }) {
               vx: perpX * sway,
               vy: perpY * sway,
               born: now,
-              baseRadius: Math.min(6.2, 4.4 + dist * 0.026),
+              baseRadius: Math.min(6.4, 4.5 + dist * 0.026),
               phase: now * 0.006 + s * 0.5,
               hasBubble: s === steps && dist > 16 && Math.random() < 0.35,
             });
           }
-          lastRearRef.current = { x: rx, y: ry };
+          lastSpawnRef.current = { x: cx, y: cy };
         }
       } else {
-        lastRearRef.current = { x: rx, y: ry };
+        lastSpawnRef.current = { x: cx, y: cy };
       }
 
       if (trailRef.current.length > 75) {
@@ -283,7 +233,7 @@ export default function SlimeCursor({ enabled = true }) {
 
     function handleLeave() {
       visibleRef.current = false;
-      lastRearRef.current = null;
+      lastSpawnRef.current = null;
       trailRef.current = [];
       setVisible(false);
       setPressed(false);
@@ -301,7 +251,13 @@ export default function SlimeCursor({ enabled = true }) {
         const rgb = accentRgbRef.current;
         const trail = trailRef.current;
         const cur = cursorPosRef.current;
-        const rearTarget = { x: cur.x + 21, y: cur.y + 21 };
+        const centerAnchor = {
+          x: cur.x + 11.5,
+          y: cur.y + 11.5,
+          born: now,
+          baseRadius: 4.5,
+          phase: 0,
+        };
 
         let writeIdx = 0;
         for (let i = 0; i < trail.length; i += 1) {
@@ -312,7 +268,7 @@ export default function SlimeCursor({ enabled = true }) {
             pt.vx *= 0.85;
             pt.vy *= 0.85;
 
-            const ahead = i + 1 < trail.length ? trail[i + 1] : rearTarget;
+            const ahead = i + 1 < trail.length ? trail[i + 1] : centerAnchor;
             pt.x += (ahead.x - pt.x) * 0.055;
             pt.y += (ahead.y - pt.y) * 0.055;
 
@@ -322,14 +278,17 @@ export default function SlimeCursor({ enabled = true }) {
         }
         trail.length = writeIdx;
 
-        if (trail.length >= 1) {
-          const bridge = buildRearBridge(trail, cur, now);
-          const renderPoints = [...trail, ...bridge];
+        if (trail.length >= 2) {
+          const lastPt = trail[trail.length - 1];
+          const needsAnchor =
+            Math.hypot(centerAnchor.x - lastPt.x, centerAnchor.y - lastPt.y) > 0.8;
+          const renderPoints = needsAnchor ? [...trail, centerAnchor] : trail;
+
           const tailPt = renderPoints[0];
           const headPt = renderPoints[renderPoints.length - 1];
           const span = Math.hypot(headPt.x - tailPt.x, headPt.y - tailPt.y);
 
-          if (span > 8) {
+          if (span > 5 && renderPoints.length >= 3) {
             // 1. Sombra de volumen
             if (traceViscousPath(ctx, renderPoints, now, 1.02, 2, 3)) {
               const shadowGrad = ctx.createLinearGradient(
