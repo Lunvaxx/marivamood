@@ -54,10 +54,10 @@ export default function RoamingSlime({
     targetY: 380,
     pauseUntil: 0,
     stepPhase: 0,
-    curiousUntil: 0,
-    followUntil: 0,
+    curiousGazeUntil: 0,
+    curiousVisitUntil: 0,
+    nextVisitRoll: 0,
     waitForNewMove: false,
-    nextCuriousRoll: 0,
     lastGazeSync: 0,
     currentLookX: 0,
     currentLookY: 0,
@@ -104,16 +104,13 @@ export default function RoamingSlime({
       pointerRef.current.lastMovedAt = now;
 
       const s = simRef.current;
-      s.curiousUntil = Math.max(s.curiousUntil, now + 3000);
-
-      // Si lo acabas de soltar en un sitio, espera a que muevas el ratón un poco antes de volver a seguirte
-      if (s.waitForNewMove && Math.hypot(e.clientX - prevX, e.clientY - prevY) > 14) {
-        s.waitForNewMove = false;
-        s.pauseUntil = 0;
+      // De vez en cuando solo sigue con los ojitos sin acercarse
+      if (Math.random() < 0.25) {
+        s.curiousGazeUntil = Math.max(s.curiousGazeUntil, now + 2200);
       }
 
-      if (followCursorRef.current && !s.waitForNewMove) {
-        s.followUntil = now + 7000;
+      if (s.waitForNewMove && Math.hypot(e.clientX - prevX, e.clientY - prevY) > 16) {
+        s.waitForNewMove = false;
       }
 
       if (!s.isDragging) return;
@@ -125,7 +122,6 @@ export default function RoamingSlime({
 
       if (!s.hasDragged) return;
 
-      // Alinear suavemente el punto donde hiciste clic hacia la coronilla sin pegar tirones
       s.grabOffsetX += (CROWN_X - s.grabOffsetX) * 0.25;
       s.grabOffsetY += (CROWN_Y - s.grabOffsetY) * 0.25;
 
@@ -171,13 +167,21 @@ export default function RoamingSlime({
         return;
       }
 
-      // Mantener las coordenadas exactas donde lo soltaste (cero teletransporte)
+      // Se queda exactamente en el sitio donde lo soltaste y retomará el paseo desde ahí
       const now = performance.now();
       s.reboundStart = now;
-      s.targetX = s.posX;
-      s.targetY = s.posY;
-      s.pauseUntil = now + 3200;
+      s.curiousVisitUntil = 0;
+      s.nextVisitRoll = now + 18000 + Math.random() * 14000;
+      s.pauseUntil = now + 2600;
       s.waitForNewMove = true;
+
+      // Elegir su próximo paso libre partiendo suavemente desde su nueva posición
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const angle = Math.random() * Math.PI * 2;
+      const dist = 70 + Math.random() * 130;
+      s.targetX = Math.max(44, Math.min(Math.max(124, w - 104), s.posX + Math.cos(angle) * dist));
+      s.targetY = Math.max(104, Math.min(Math.max(204, h - 96), s.posY + Math.sin(angle) * dist));
 
       const quote = DROP_QUOTES[Math.floor(Math.random() * DROP_QUOTES.length)];
       showTimedBubble(quote, 2200);
@@ -203,9 +207,9 @@ export default function RoamingSlime({
       const vh = window.innerHeight;
       s.posX = Math.max(48, Math.min(vw - 110, vw * 0.72));
       s.posY = Math.max(120, Math.min(vh - 110, vh * 0.56));
-      s.targetX = s.posX;
-      s.targetY = s.posY;
-      s.nextCuriousRoll = performance.now() + 2000;
+      s.targetX = Math.max(48, Math.min(vw - 110, vw * 0.34));
+      s.targetY = Math.max(120, Math.min(vh - 110, vh * 0.66));
+      s.nextVisitRoll = performance.now() + 15000 + Math.random() * 12000;
       s.initialized = true;
     }
 
@@ -220,11 +224,18 @@ export default function RoamingSlime({
       const minY = 104;
       const maxY = Math.max(minY + 100, h - 96);
 
-      const angle = Math.random() * Math.PI * 2;
-      const dist = 60 + Math.random() * 140;
-      s.targetX = Math.max(minX, Math.min(maxX, s.posX + Math.cos(angle) * dist));
-      s.targetY = Math.max(minY, Math.min(maxY, s.posY + Math.sin(angle) * dist));
-      s.pauseUntil = now + 1200 + Math.random() * 2200;
+      const shortStep = Math.random() < 0.5;
+      if (shortStep) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = 60 + Math.random() * 130;
+        s.targetX = Math.max(minX, Math.min(maxX, s.posX + Math.cos(angle) * dist));
+        s.targetY = Math.max(minY, Math.min(maxY, s.posY + Math.sin(angle) * dist));
+      } else {
+        s.targetX = minX + Math.random() * (maxX - minX);
+        s.targetY = minY + Math.random() * (maxY - minY);
+      }
+
+      s.pauseUntil = now + 1100 + Math.random() * 2300;
     }
 
     function step(now) {
@@ -252,7 +263,6 @@ export default function RoamingSlime({
         const extraStretch = Math.min(0.34, speed * 0.016);
         const targetStretchY = 1.28 + extraStretch;
         const targetStretchX = 1 / Math.sqrt(targetStretchY);
-        // Inercia natural: al mover a la derecha cuelga hacia la izquierda
         const targetTilt = Math.max(-28, Math.min(28, s.velX * 1.15));
 
         s.stretchX += (targetStretchX - s.stretchX) * 0.3;
@@ -281,14 +291,31 @@ export default function RoamingSlime({
           }
         }
 
-        const shouldFollowCursor =
+        // Muy de vez en cuando decide acercarse un poquito con curiosidad durante ~3s
+        if (now >= s.nextVisitRoll) {
+          s.nextVisitRoll = now + 20000 + Math.random() * 18000;
+          const cursorActiveRecently =
+            pointerRef.current.lastMovedAt > 0 && now - pointerRef.current.lastMovedAt < 3500;
+
+          if (
+            followCursorRef.current &&
+            !s.waitForNewMove &&
+            cursorActiveRecently &&
+            Math.random() < 0.35
+          ) {
+            s.curiousVisitUntil = now + 2800 + Math.random() * 1200;
+            s.curiousGazeUntil = s.curiousVisitUntil + 1200;
+            s.pauseUntil = 0;
+          }
+        }
+
+        const isVisitingCursor =
           followCursorRef.current &&
           !s.waitForNewMove &&
-          pointerRef.current.lastMovedAt > 0 &&
-          now < s.followUntil &&
+          now < s.curiousVisitUntil &&
           now >= s.pauseUntil;
 
-        if (shouldFollowCursor) {
+        if (isVisitingCursor) {
           const w = window.innerWidth;
           const h = window.innerHeight;
           const centerX = s.posX + 38;
@@ -297,41 +324,38 @@ export default function RoamingSlime({
           const toCursorY = pointerRef.current.y - centerY;
           const distToCursor = Math.hypot(toCursorX, toCursorY);
 
-          // Se acerca hasta quedarse a ~74px del cursor para acompañarte sin estorbar al hacer clic
-          const comfortRadius = 74;
+          const comfortRadius = 115;
           if (distToCursor > comfortRadius + 10) {
             const ux = toCursorX / (distToCursor || 1);
             const uy = toCursorY / (distToCursor || 1);
-            const goalX = Math.max(16, Math.min(w - 92, pointerRef.current.x - ux * comfortRadius - 38));
-            const goalY = Math.max(72, Math.min(h - 90, pointerRef.current.y - uy * comfortRadius - 38));
+            const goalX = Math.max(24, Math.min(w - 96, pointerRef.current.x - ux * comfortRadius - 38));
+            const goalY = Math.max(84, Math.min(h - 94, pointerRef.current.y - uy * comfortRadius - 38));
 
             const dx = goalX - s.posX;
             const dy = goalY - s.posY;
             const stepDist = Math.hypot(dx, dy);
 
-            if (stepDist > 4) {
+            if (stepDist > 6) {
               if (Math.abs(dx) > 4) setFacingLeft(dx < 0);
-              s.stepPhase += dt * 9.6;
+              s.stepPhase += dt * 8.6;
               const hopWave = Math.abs(Math.sin(s.stepPhase));
-              const speed = Math.min(stepDist * 4, 42 + hopWave * 44);
+              const speed = 26 + hopWave * 30;
 
               s.posX += (dx / stepDist) * speed * dt;
               s.posY += (dy / stepDist) * speed * dt;
 
-              bounceY = hopWave * 8;
-              stepSquashX = (1 + (0.5 - hopWave) * 0.1) * reboundX * s.stretchX;
-              stepSquashY = (1 - (0.5 - hopWave) * 0.1) * reboundY * s.stretchY;
-              tiltDeg = Math.sin(s.stepPhase) * 3.5 + s.tiltDeg;
+              bounceY = hopWave * 7.5;
+              stepSquashX = (1 + (0.5 - hopWave) * 0.09) * reboundX * s.stretchX;
+              stepSquashY = (1 - (0.5 - hopWave) * 0.09) * reboundY * s.stretchY;
+              tiltDeg = Math.sin(s.stepPhase) * 3.2 + s.tiltDeg;
             }
           } else {
-            // Ya está al lado de tu cursor: respira tranquilo mirándote
-            const idleWave = Math.sin(now * 0.0036);
-            stepSquashX = (1 + idleWave * 0.028) * reboundX * s.stretchX;
-            stepSquashY = (1 - idleWave * 0.028) * reboundY * s.stretchY;
-            tiltDeg = s.tiltDeg;
+            // Ya saludó cerca: termina la visita y vuelve a pasear libre
+            s.curiousVisitUntil = 0;
+            pickFreeDestination(now);
           }
         } else if (now >= s.pauseUntil) {
-          // Paseo libre cuando no está siguiendo el cursor
+          // Paseo libre normal por toda la pantalla
           const dx = s.targetX - s.posX;
           const dy = s.targetY - s.posY;
           const dist = Math.hypot(dx, dy);
@@ -341,13 +365,13 @@ export default function RoamingSlime({
           } else {
             const dirX = dx / dist;
             const dirY = dy / dist;
-            if (Math.abs(dx) > 4 && now > s.curiousUntil) {
+            if (Math.abs(dx) > 4 && now > s.curiousGazeUntil) {
               setFacingLeft(dx < 0);
             }
 
-            s.stepPhase += dt * 8.4;
+            s.stepPhase += dt * 8.2;
             const hopWave = Math.abs(Math.sin(s.stepPhase));
-            const stepSpeed = 24 + hopWave * 28;
+            const stepSpeed = 23 + hopWave * 26;
 
             s.posX += dirX * stepSpeed * dt;
             s.posY += dirY * stepSpeed * dt;
@@ -355,7 +379,7 @@ export default function RoamingSlime({
             bounceY = hopWave * 7.5;
             stepSquashX = (1 + (0.5 - hopWave) * 0.09) * reboundX * s.stretchX;
             stepSquashY = (1 - (0.5 - hopWave) * 0.09) * reboundY * s.stretchY;
-            tiltDeg = Math.sin(s.stepPhase) * 3.2 + s.tiltDeg;
+            tiltDeg = Math.sin(s.stepPhase) * 3.0 + s.tiltDeg;
           }
         } else {
           const idleWave = Math.sin(now * 0.0032);
@@ -365,26 +389,26 @@ export default function RoamingSlime({
         }
       }
 
-      // Mirada hacia el cursor
+      // Mirada ocasional hacia el cursor (sin perseguirlo)
       let targetLookX = 0;
       let targetLookY = 0;
-      if (!s.isDragging && pointerRef.current.lastMovedAt > 0 && (followCursorRef.current || now < s.curiousUntil)) {
+      if (!s.isDragging && now < s.curiousGazeUntil && pointerRef.current.lastMovedAt > 0) {
         const centerX = s.posX + 38;
         const centerY = s.posY + 38;
         const vx = pointerRef.current.x - centerX;
         const vy = pointerRef.current.y - centerY;
         const vDist = Math.hypot(vx, vy) || 1;
-        const strength = Math.min(1, vDist / 110);
+        const strength = Math.min(1, vDist / 120);
         targetLookX = (vx / vDist) * 10.5 * strength;
         targetLookY = (vy / vDist) * 7.5 * strength;
 
-        if (Math.abs(vx) > 20) {
+        if (Math.abs(vx) > 24) {
           setFacingLeft(vx < 0);
         }
       }
 
-      s.currentLookX += (targetLookX - s.currentLookX) * 0.2;
-      s.currentLookY += (targetLookY - s.currentLookY) * 0.2;
+      s.currentLookX += (targetLookX - s.currentLookX) * 0.18;
+      s.currentLookY += (targetLookY - s.currentLookY) * 0.18;
 
       if (now - s.lastGazeSync > 50) {
         s.lastGazeSync = now;
@@ -394,7 +418,6 @@ export default function RoamingSlime({
         });
       }
 
-      // Transición suave de escala para evitar cualquier salto visual al soltar
       const h = Math.max(300, window.innerHeight);
       const depthRatio = Math.max(0, Math.min(1, (s.posY - 100) / (h - 180)));
       const targetScale = s.isDragging && s.hasDragged ? 1.04 : 0.84 + depthRatio * 0.32;
