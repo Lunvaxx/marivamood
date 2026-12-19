@@ -16,7 +16,7 @@ function readAccentRgb() {
 
   const match = computed.match(/\d+/g);
   if (match && match.length >= 3) {
-    return `${match[0]}, ${match[1]}, ${match[2]}`;
+    return `${match[0]}, ${match[1]},${match[2]}`;
   }
   return '182, 138, 255';
 }
@@ -43,16 +43,11 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
     const ageRatio = Math.max(0, 1 - (now - p.born) / TRAIL_LIFETIME_MS);
     const posRatio = i / lastIdx;
 
-    // Se afina al entrar bajo el centro de la flecha y termina en gota en la cola
-    const headTaper = posRatio > 0.82 ? 1 - ((posRatio - 0.82) / 0.18) * 0.65 : 1;
-    const envelope =
-      (0.24 + 0.76 * Math.pow(posRatio, 0.72)) *
-      Math.pow(ageRatio, 0.65) *
-      headTaper;
-
-    const waveDamp = 1 - Math.pow(posRatio, 2.2);
-    const tensionWave =
-      1 + 0.34 * waveDamp * Math.sin(posRatio * 13 - now * 0.0085 + p.phase);
+    // Se estrecha al meterse bajo la muesca trasera de la flecha y acaba en gota en la cola
+    const envelope = (0.24 + 0.76 * Math.pow(posRatio, 0.72)) * Math.pow(ageRatio, 0.65);
+    const tensionWave = p.locked
+      ? 1
+      : 1 + 0.28 * Math.sin(posRatio * 12 - now * 0.0085 + p.phase);
 
     const halfW = Math.max(0.25, p.baseRadius * widthScale * envelope * tensionWave);
     if (i === 0) tailHalfW = halfW;
@@ -73,12 +68,11 @@ function traceViscousPath(ctx, points, now, widthScale, offsetX = 0, offsetY = 0
     ctx.quadraticCurveTo(left[i].x, left[i].y, midX, midY);
   }
 
+  // Cierre limpio oculto bajo la muesca trasera
   const lastLeft = left[left.length - 1];
   const lastRight = right[right.length - 1];
-  const tip = points[lastIdx];
-
   ctx.lineTo(lastLeft.x, lastLeft.y);
-  ctx.quadraticCurveTo(tip.x + offsetX, tip.y + offsetY, lastRight.x, lastRight.y);
+  ctx.lineTo(lastRight.x, lastRight.y);
 
   for (let i = right.length - 2; i >= 1; i -= 1) {
     const midX = (right[i].x + right[i - 1].x) * 0.5;
@@ -169,7 +163,7 @@ export default function SlimeCursor({ enabled = true }) {
       cursorPosRef.current = { x: clientX, y: clientY };
 
       if (headRef.current) {
-        headRef.current.style.transform = `translate3d(${clientX}px, ${clientY}px, 0)`;
+        headRef.current.style.transform = `translate3d(${clientX}px,${clientY}px, 0)`;
       }
 
       if (!visibleRef.current) {
@@ -177,14 +171,14 @@ export default function SlimeCursor({ enabled = true }) {
         setVisible(true);
       }
 
-      // Centro geométrico cubierto por el cuerpo opaco de la flecha
-      const cx = clientX + 11.5;
-      const cy = clientY + 11.5;
+      // Boca trasera entre las dos alas posteriores de la flecha (+18.5, +18.5)
+      const rx = clientX + 18.5;
+      const ry = clientY + 18.5;
       const prev = lastSpawnRef.current;
 
       if (prev) {
-        const dx = cx - prev.x;
-        const dy = cy - prev.y;
+        const dx = rx - prev.x;
+        const dy = ry - prev.y;
         const dist = Math.hypot(dx, dy);
 
         if (dist >= 2.5) {
@@ -196,7 +190,7 @@ export default function SlimeCursor({ enabled = true }) {
             const frac = s / steps;
             const px = prev.x + dx * frac;
             const py = prev.y + dy * frac;
-            const sway = Math.sin(now * 0.014 + s * 0.8) * Math.min(13, dist * 0.32);
+            const sway = Math.sin(now * 0.014 + s * 0.8) * Math.min(12, dist * 0.3);
 
             trailRef.current.push({
               x: px,
@@ -204,15 +198,15 @@ export default function SlimeCursor({ enabled = true }) {
               vx: perpX * sway,
               vy: perpY * sway,
               born: now,
-              baseRadius: Math.min(6.4, 4.5 + dist * 0.026),
+              baseRadius: Math.min(5.8, 4.1 + dist * 0.025),
               phase: now * 0.006 + s * 0.5,
               hasBubble: s === steps && dist > 16 && Math.random() < 0.35,
             });
           }
-          lastSpawnRef.current = { x: cx, y: cy };
+          lastSpawnRef.current = { x: rx, y: ry };
         }
       } else {
-        lastSpawnRef.current = { x: cx, y: cy };
+        lastSpawnRef.current = { x: rx, y: ry };
       }
 
       if (trailRef.current.length > 75) {
@@ -251,12 +245,23 @@ export default function SlimeCursor({ enabled = true }) {
         const rgb = accentRgbRef.current;
         const trail = trailRef.current;
         const cur = cursorPosRef.current;
-        const centerAnchor = {
-          x: cur.x + 11.5,
-          y: cur.y + 11.5,
+
+        // Salida entre las alas (+18.5, +18.5) y anclaje oculto bajo la muesca (+14.2, +14.2)
+        const rearMouth = {
+          x: cur.x + 18.5,
+          y: cur.y + 18.5,
           born: now,
-          baseRadius: 4.5,
+          baseRadius: 3.9,
           phase: 0,
+          locked: true,
+        };
+        const hiddenNotch = {
+          x: cur.x + 14.2,
+          y: cur.y + 14.2,
+          born: now,
+          baseRadius: 2.4,
+          phase: 0,
+          locked: true,
         };
 
         let writeIdx = 0;
@@ -268,7 +273,7 @@ export default function SlimeCursor({ enabled = true }) {
             pt.vx *= 0.85;
             pt.vy *= 0.85;
 
-            const ahead = i + 1 < trail.length ? trail[i + 1] : centerAnchor;
+            const ahead = i + 1 < trail.length ? trail[i + 1] : rearMouth;
             pt.x += (ahead.x - pt.x) * 0.055;
             pt.y += (ahead.y - pt.y) * 0.055;
 
@@ -278,17 +283,13 @@ export default function SlimeCursor({ enabled = true }) {
         }
         trail.length = writeIdx;
 
-        if (trail.length >= 2) {
-          const lastPt = trail[trail.length - 1];
-          const needsAnchor =
-            Math.hypot(centerAnchor.x - lastPt.x, centerAnchor.y - lastPt.y) > 0.8;
-          const renderPoints = needsAnchor ? [...trail, centerAnchor] : trail;
-
+        if (trail.length >= 1) {
+          const renderPoints = [...trail, rearMouth, hiddenNotch];
           const tailPt = renderPoints[0];
-          const headPt = renderPoints[renderPoints.length - 1];
+          const headPt = hiddenNotch;
           const span = Math.hypot(headPt.x - tailPt.x, headPt.y - tailPt.y);
 
-          if (span > 5 && renderPoints.length >= 3) {
+          if (span > 6) {
             // 1. Sombra de volumen
             if (traceViscousPath(ctx, renderPoints, now, 1.02, 2, 3)) {
               const shadowGrad = ctx.createLinearGradient(
@@ -312,126 +313,5 @@ export default function SlimeCursor({ enabled = true }) {
                 headPt.x,
                 headPt.y
               );
-              bodyGrad.addColorStop(0, `rgba(${rgb}, 0.14)`);
-              bodyGrad.addColorStop(0.35, `rgba(${rgb}, 0.56)`);
-              bodyGrad.addColorStop(1, `rgba(${rgb}, 0.84)`);
-              ctx.fillStyle = bodyGrad;
-              ctx.fill();
-
-              const rimGrad = ctx.createLinearGradient(
-                tailPt.x,
-                tailPt.y,
-                headPt.x,
-                headPt.y
-              );
-              rimGrad.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
-              rimGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.28)');
-              rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.52)');
-              ctx.strokeStyle = rimGrad;
-              ctx.lineWidth = 1.25;
-              ctx.stroke();
-            }
-
-            // 3. Reflejo húmedo superior
-            if (traceViscousPath(ctx, renderPoints, now, 0.34, -1.3, -1.3)) {
-              const glossGrad = ctx.createLinearGradient(
-                tailPt.x,
-                tailPt.y,
-                headPt.x,
-                headPt.y
-              );
-              glossGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-              glossGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.26)');
-              glossGrad.addColorStop(1, 'rgba(255, 255, 255, 0.55)');
-              ctx.fillStyle = glossGrad;
-              ctx.fill();
-            }
-
-            // 4. Microburbujas atrapadas en el gel
-            for (let i = 1; i < trail.length; i += 1) {
-              const pt = trail[i];
-              if (!pt.hasBubble) continue;
-              const life = 1 - (now - pt.born) / TRAIL_LIFETIME_MS;
-              if (life <= 0.15) continue;
-
-              const r = 1.55 * life;
-              ctx.beginPath();
-              ctx.arc(pt.x - 0.8, pt.y - 0.8, r, 0, Math.PI * 2);
-              ctx.fillStyle = `rgba(255, 255, 255, ${(0.45 * life).toFixed(3)})`;
-              ctx.fill();
-            }
-          }
-        }
-      }
-
-      rafRef.current = window.requestAnimationFrame(render);
-    }
-
-    window.addEventListener('mousemove', handleMove, { passive: true });
-    window.addEventListener('mousedown', handleDown, { passive: true });
-    window.addEventListener('mouseup', handleUp, { passive: true });
-    document.addEventListener('mouseleave', handleLeave);
-    rafRef.current = window.requestAnimationFrame(render);
-
-    return () => {
-      document.documentElement.classList.remove('has-slime-cursor');
-      observer.disconnect();
-      window.removeEventListener('resize', resizeCanvas);
-      window.removeEventListener('mousemove', handleMove);
-      window.removeEventListener('mousedown', handleDown);
-      window.removeEventListener('mouseup', handleUp);
-      document.removeEventListener('mouseleave', handleLeave);
-      window.cancelAnimationFrame(rafRef.current);
-    };
-  }, [isActive]);
-
-  if (!isActive) return null;
-
-  return (
-    <div
-      className={`slime-cursor-layer ${visible ? 'is-visible' : ''}`}
-      aria-hidden="true"
-    >
-      <canvas
-        ref={canvasRef}
-        style={{
-          position: 'fixed',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          pointerEvents: 'none',
-          zIndex: 1,
-        }}
-      />
-
-      <div
-        ref={headRef}
-        style={{ zIndex: 2 }}
-        className={`slime-cursor-head ${hovering ? 'is-hover' : ''} ${pressed ? 'is-pressed' : ''}`}
-      >
-        <svg
-          width="32"
-          height="32"
-          viewBox="0 0 32 32"
-          fill="none"
-          className="slime-cursor-svg"
-        >
-          <path
-            d="M3.8 3.8 Q15.5 7.4 25.2 11.4 Q16.6 14.0 15.0 15.0 Q14.0 16.6 11.4 25.2 Q7.4 15.5 3.8 3.8 Z"
-            fill="var(--accent)"
-            stroke="rgba(255, 255, 255, 0.94)"
-            strokeWidth="2.3"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
-          <path
-            d="M7.5 6.8 Q12.8 8.5 17.4 10.5"
-            stroke="rgba(255, 255, 255, 0.62)"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
-    </div>
-  );
-}
+              bodyGrad.addColorStop(0, `rgba(${rgb}, 0.14)`); bodyGrad.addColorStop(0.35, `rgba(${rgb}, 0.56)`);
+              bodyGrad.addColorStop(1, `rgba
