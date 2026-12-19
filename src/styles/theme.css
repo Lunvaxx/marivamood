@@ -2526,6 +2526,15 @@ html.has-slime-cursor * {
   align-items: center;
   transform-origin: center bottom;
   will-change: transform;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.slime-grab-btn {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
 }
 
 .roaming-slime-bubble {
