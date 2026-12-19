@@ -142,10 +142,7 @@ async function sendCompletionRequest({
     payload.response_format = { type: 'json_object' };
   }
 
-  if (
-    (provider.url.includes('groq.com') && provider.model.includes('gpt-oss')) ||
-    provider.url.includes('generativelanguage.googleapis.com')
-  ) {
+  if (provider.url.includes('groq.com') && provider.model.includes('gpt-oss')) {
     payload.reasoning_effort = 'low';
   }
 
@@ -196,6 +193,7 @@ export async function callAiJson({
   }
 
   const deadline = Date.now() + TOTAL_DEADLINE_MS;
+  const attemptsLog = [];
   let lastError = null;
 
   for (const provider of providers) {
@@ -218,6 +216,7 @@ export async function callAiJson({
         return { data: result, provider: provider.name };
       } catch (err) {
         lastError = err;
+        attemptsLog.push(`${provider.name}:${err.message}`);
 
         if (err.status === 400 && useJsonMode) {
           useJsonMode = false;
@@ -238,7 +237,11 @@ export async function callAiJson({
     }
   }
 
-  throw lastError || new Error('AI_UNAVAILABLE');
+  const finalError = lastError || new Error('AI_UNAVAILABLE');
+  if (attemptsLog.length > 0) {
+    finalError.attemptsSummary = [...new Set(attemptsLog)].join(' | ');
+  }
+  throw finalError;
 }
 
 function parseSafeYear(value) {

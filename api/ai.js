@@ -580,9 +580,9 @@ export default async function handler(req, res) {
       }
 
       const statusCode = aiErr?.status === 429 ? 429 : 503;
-      const detail = aiErr?.provider
-        ? `${aiErr.message} (${aiErr.provider})`
-        : aiErr?.message || 'UNKNOWN';
+      const detail =
+        aiErr?.attemptsSummary ||
+        (aiErr?.provider ? `${aiErr.message} (${aiErr.provider})` : aiErr?.message || 'UNKNOWN');
 
       return res.status(statusCode).json({
         ok: false,
