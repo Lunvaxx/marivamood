@@ -15,6 +15,7 @@ import SlimeMascot from './components/SlimeMascot.jsx';
 import SlimeWardrobeView from './components/SlimeWardrobeView.jsx';
 import StatsView from './components/StatsView.jsx';
 import UserMenu from './components/UserMenu.jsx';
+import { useRoomRealtime } from './hooks/useRoomRealtime.js';
 import {
   calculateEarnedCoins,
   evaluateAchievements,
@@ -349,6 +350,64 @@ export default function App() {
     loadRoomItems(activeRoomId);
   }, [userId, activeRoomId, isRecovery, loadRoomItems]);
 
+  const handleRealtimeItemUpsert = useCallback(
+    (item) => {
+      if (!item || item.room_id !== activeRoomId) return;
+      setRoomItems((prev) => {
+        const exists = prev.some((entry) => entry.id === item.id);
+        if (exists) {
+          return prev.map((entry) => (entry.id === item.id ? { ...entry, ...item } : entry));
+        }
+        return [item, ...prev];
+      });
+    },
+    [activeRoomId]
+  );
+
+  const handleRealtimeItemRemove = useCallback((itemId) => {
+    if (!itemId) return;
+    setRoomItems((prev) => prev.filter((entry) => entry.id !== itemId));
+  }, []);
+
+  const handleRealtimeReviewChange = useCallback(
+    (payload) => {
+      if (payload.eventType === 'DELETE') {
+        const deletedId = payload.old?.id;
+        if (deletedId) {
+          setRoomReviews((prev) => prev.filter((entry) => entry.id !== deletedId));
+        }
+        return;
+      }
+
+      const saved = payload.new;
+      if (!saved || saved.room_id !== activeRoomId) return;
+      setRoomReviews((prev) => {
+        const exists = prev.some((entry) => entry.id === saved.id);
+        if (exists) {
+          return prev.map((entry) => (entry.id === saved.id ? { ...entry, ...saved } : entry));
+        }
+        return [saved, ...prev];
+      });
+    },
+    [activeRoomId]
+  );
+
+  const handleRealtimeRoomUpdate = useCallback((updatedRoom) => {
+    if (!updatedRoom?.id) return;
+    setRooms((prev) =>
+      prev.map((room) => (room.id === updatedRoom.id ? { ...room, ...updatedRoom } : room))
+    );
+  }, []);
+
+  const { partnerOnline, liveNotice, dismissLiveNotice } = useRoomRealtime({
+    roomId: !isRecovery ? activeRoomId : '',
+    userId: !isRecovery ? userId : '',
+    onItemUpsert: handleRealtimeItemUpsert,
+    onItemRemove: handleRealtimeItemRemove,
+    onReviewChange: handleRealtimeReviewChange,
+    onRoomUpdate: handleRealtimeRoomUpdate,
+  });
+
   function handleSelectRoom(roomId) {
     setActiveRoomId(roomId);
     if (userId) localStorage.setItem(activeRoomStorageKey(userId), roomId);
@@ -663,6 +722,21 @@ export default function App() {
         />
       )}
 
+      {session && !isRecovery && liveNotice && (
+        <div className="realtime-toast" role="status" aria-live="polite">
+          <span className="brand-dot" />
+          <span>{liveNotice.text}</span>
+          <button
+            type="button"
+            className="realtime-toast-close"
+            onClick={dismissLiveNotice}
+            aria-label="Cerrar aviso"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <main className="app-shell">
         <header className="liquid-card topbar">
           <div className="brand-group">
@@ -677,9 +751,22 @@ export default function App() {
             </button>
 
             {session && !isRecovery && activeRoom && (
-              <span className="brand-badge">
-                {activeRoom.name} {activeRoom.is_pro ? '· Pro' : ''}
-              </span>
+              <>
+                <span className="brand-badge">
+                  {activeRoom.name} {activeRoom.is_pro ? '· Pro' : ''}
+                </span>
+                <span
+                  className={`presence-pill ${partnerOnline ? 'is-online' : ''}`}
+                  title={
+                    partnerOnline
+                      ? 'Ambas estáis conectadas en esta sala ahora mismo'
+                      : 'Sincronización en vivo activa'
+                  }
+                >
+                  <span className="presence-dot" />
+                  {partnerOnline ? 'En línea contigo' : 'En vivo'}
+                </span>
+              </>
             )}
           </div>
 
