@@ -3,8 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 const INTERACTIVE_SELECTOR =
   'button, a, input, select, textarea, label, [role="button"], [role="tab"], [role="menuitem"]';
 
-const TRAIL_LIFETIME_MS = 165;
-const DROPLET_LIFETIME_MS = 210;
+const TRAIL_LIFETIME_MS = 380;
 
 function readAccentRgb() {
   if (typeof window === 'undefined') return '182, 138, 255';
@@ -22,6 +21,71 @@ function readAccentRgb() {
   return '182, 138, 255';
 }
 
+function buildWateryRibbon(ctx, points, now, widthScale, offsetX = 0, offsetY = 0) {
+  if (points.length < 3) return false;
+
+  const left = [];
+  const right = [];
+  const lastIdx = points.length - 1;
+
+  for (let i = 0; i < points.length; i += 1) {
+    const p = points[i];
+    const prev = points[Math.max(0, i - 1)];
+    const next = points[Math.min(lastIdx, i + 1)];
+
+    const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = -dy / len;
+    const ny = dx / len;
+
+    const ageRatio = Math.max(0, 1 - (now - p.born) / TRAIL_LIFETIME_MS);
+    const posRatio = i / lastIdx;
+
+    // Afinado suave en la cola y encuentro limpio bajo la flecha
+    const taper = Math.sin(posRatio * Math.PI * 0.52) * Math.pow(ageRatio, 0.72);
+    // Ondulación acuosa sutil a lo largo del caminito
+    const ripple = 1 + 0.18 * Math.sin(posRatio * 11 - now * 0.011);
+    const halfW = Math.max(0.2, p.baseRadius * widthScale * taper * ripple);
+
+    const cx = p.x + offsetX;
+    const cy = p.y + offsetY;
+
+    left.push({ x: cx + nx * halfW, y: cy + ny * halfW });
+    right.push({ x: cx - nx * halfW, y: cy - ny * halfW });
+  }
+
+  ctx.beginPath();
+  ctx.moveTo(left[0].x, left[0].y);
+
+  for (let i = 1; i < left.length - 1; i += 1) {
+    const midX = (left[i].x + left[i + 1].x) * 0.5;
+    const midY = (left[i].y + left[i + 1].y) * 0.5;
+    ctx.quadraticCurveTo(left[i].x, left[i].y, midX, midY);
+  }
+  const lastLeft = left[left.length - 1];
+  const lastRight = right[right.length - 1];
+  const tip = points[lastIdx];
+
+  ctx.lineTo(lastLeft.x, lastLeft.y);
+  ctx.quadraticCurveTo(
+    tip.x + offsetX,
+    tip.y + offsetY,
+    lastRight.x,
+    lastRight.y
+  );
+
+  for (let i = right.length - 2; i >= 1; i -= 1) {
+    const midX = (right[i].x + right[i - 1].x) * 0.5;
+    const midY = (right[i].y + right[i - 1].y) * 0.5;
+    ctx.quadraticCurveTo(right[i].x, right[i].y, midX, midY);
+  }
+
+  ctx.lineTo(right[0].x, right[0].y);
+  ctx.closePath();
+  return true;
+}
+
 export default function SlimeCursor({ enabled = true }) {
   const [supported, setSupported] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -34,7 +98,6 @@ export default function SlimeCursor({ enabled = true }) {
   const accentRgbRef = useRef('182, 138, 255');
   const lastAnchorRef = useRef(null);
   const trailRef = useRef([]);
-  const dropletsRef = useRef([]);
   const rafRef = useRef(0);
 
   useEffect(() => {
@@ -54,7 +117,6 @@ export default function SlimeCursor({ enabled = true }) {
       visibleRef.current = false;
       setVisible(false);
       trailRef.current = [];
-      dropletsRef.current = [];
       return undefined;
     }
 
@@ -96,7 +158,6 @@ export default function SlimeCursor({ enabled = true }) {
         setVisible(true);
       }
 
-      // Punto de origen dentro de la muesca interior de la flecha
       const ax = clientX + 11;
       const ay = clientY + 11;
       const prev = lastAnchorRef.current;
@@ -106,40 +167,27 @@ export default function SlimeCursor({ enabled = true }) {
         const dy = ay - prev.y;
         const dist = Math.hypot(dx, dy);
 
-        if (dist > 0.8) {
+        if (dist >= 2) {
           const nx = -dy / dist;
           const ny = dx / dist;
-          const steps = Math.min(6, Math.max(1, Math.floor(dist / 6)));
+          const steps = Math.min(5, Math.max(1, Math.floor(dist / 8)));
 
           for (let s = 1; s <= steps; s += 1) {
             const frac = s / steps;
             const px = prev.x + dx * frac;
             const py = prev.y + dy * frac;
-            const swirl = Math.sin(now * 0.022 + s * 0.9) * Math.min(28, dist * 0.85);
+            const drift = Math.sin(now * 0.015 + s * 0.7) * Math.min(14, dist * 0.35);
 
             trailRef.current.push({
               x: px,
               y: py,
-              vx: nx * swirl,
-              vy: ny * swirl,
+              vx: nx * drift,
+              vy: ny * drift,
               born: now,
-              radius: Math.min(6.4, 3.8 + dist * 0.045),
+              baseRadius: Math.min(6.6, 4.4 + dist * 0.03),
             });
           }
-
-          // Microgotas sutiles cuando el movimiento es rápido
-          if (dist > 14 && dropletsRef.current.length < 14 && Math.random() < 0.45) {
-            const side = Math.random() < 0.5 ? 1 : -1;
-            const spread = 18 + Math.random() * 26;
-            dropletsRef.current.push({
-              x: ax + nx * side * 3,
-              y: ay + ny * side * 3,
-              vx: nx * side * spread - dx * 0.45,
-              vy: ny * side * spread - dy * 0.45,
-              born: now,
-              radius: 1.5 + Math.random() * 1.6,
-            });
-          }
+          lastAnchorRef.current = { x: ax, y: ay };
         }
       } else {
         trailRef.current.push({
@@ -148,13 +196,13 @@ export default function SlimeCursor({ enabled = true }) {
           vx: 0,
           vy: 0,
           born: now,
-          radius: 4.5,
+          baseRadius: 5.0,
         });
+        lastAnchorRef.current = { x: ax, y: ay };
       }
 
-      lastAnchorRef.current = { x: ax, y: ay };
-      if (trailRef.current.length > 48) {
-        trailRef.current.splice(0, trailRef.current.length - 48);
+      if (trailRef.current.length > 75) {
+        trailRef.current.splice(0, trailRef.current.length - 75);
       }
 
       const targetEl = event.target instanceof Element ? event.target : null;
@@ -187,79 +235,73 @@ export default function SlimeCursor({ enabled = true }) {
 
         const rgb = accentRgbRef.current;
         const trail = trailRef.current;
-        const droplets = dropletsRef.current;
 
-        // Actualizar y filtrar nodos del rastro fluido
         let writeIdx = 0;
         for (let i = 0; i < trail.length; i += 1) {
           const pt = trail[i];
-          const age = now - pt.born;
-          if (age < TRAIL_LIFETIME_MS) {
+          if (now - pt.born < TRAIL_LIFETIME_MS) {
             pt.x += pt.vx * dt;
             pt.y += pt.vy * dt;
-            pt.vx *= 0.9;
-            pt.vy *= 0.9;
+            pt.vx *= 0.88;
+            pt.vy *= 0.88;
             trail[writeIdx] = pt;
             writeIdx += 1;
           }
         }
         trail.length = writeIdx;
 
-        // Dibujar estela líquida continua con grosor y transparencia degradados
-        if (trail.length >= 2) {
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
+        if (trail.length >= 3) {
+          const tailPt = trail[0];
+          const headPt = trail[trail.length - 1];
+          const span = Math.hypot(headPt.x - tailPt.x, headPt.y - tailPt.y);
 
-          for (let i = 1; i < trail.length; i += 1) {
-            const p0 = trail[i - 1];
-            const p1 = trail[i];
-            const life = 1 - (now - p1.born) / TRAIL_LIFETIME_MS;
-            const eased = Math.max(0, life * life);
+          if (span > 2) {
+            // 1. Halo acuoso exterior difuminado
+            if (buildWateryRibbon(ctx, trail, now, 1.38)) {
+              const outerGrad = ctx.createLinearGradient(
+                tailPt.x,
+                tailPt.y,
+                headPt.x,
+                headPt.y
+              );
+              outerGrad.addColorStop(0, `rgba(${rgb}, 0)`);
+              outerGrad.addColorStop(0.45, `rgba(${rgb}, 0.14)`);
+              outerGrad.addColorStop(1, `rgba(${rgb}, 0.28)`);
+              ctx.fillStyle = outerGrad;
+              ctx.fill();
+            }
 
-            // Capa exterior translúcida de fluido
-            ctx.beginPath();
-            ctx.moveTo(p0.x, p0.y);
-            ctx.lineTo(p1.x, p1.y);
-            ctx.strokeStyle = `rgba(${rgb}, ${(eased * 0.46).toFixed(3)})`;
-            ctx.lineWidth = Math.max(0.8, p1.radius * 2 * eased);
-            ctx.stroke();
+            // 2. Cuerpo fluido principal continuo (sin puntitos)
+            if (buildWateryRibbon(ctx, trail, now, 0.92)) {
+              const mainGrad = ctx.createLinearGradient(
+                tailPt.x,
+                tailPt.y,
+                headPt.x,
+                headPt.y
+              );
+              mainGrad.addColorStop(0, `rgba(${rgb}, 0)`);
+              mainGrad.addColorStop(0.35, `rgba(${rgb}, 0.26)`);
+              mainGrad.addColorStop(1, `rgba(${rgb}, 0.52)`);
+              ctx.fillStyle = mainGrad;
+              ctx.fill();
+            }
 
-            // Brillo húmedo interior
-            if (eased > 0.35) {
-              ctx.beginPath();
-              ctx.moveTo(p0.x, p0.y);
-              ctx.lineTo(p1.x, p1.y);
-              ctx.strokeStyle = `rgba(255, 255, 255, ${(eased * 0.24).toFixed(3)})`;
-              ctx.lineWidth = Math.max(0.5, p1.radius * 0.65 * eased);
-              ctx.stroke();
+            // 3. Reflejo húmedo superior tipo agua/gelatina
+            if (buildWateryRibbon(ctx, trail, now, 0.36, -1.2, -1.2)) {
+              const sheenGrad = ctx.createLinearGradient(
+                tailPt.x,
+                tailPt.y,
+                headPt.x,
+                headPt.y
+              );
+              sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+              sheenGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.14)');
+              sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.32)');
+              ctx.fillStyle = sheenGrad;
+              ctx.fill();
             }
           }
         }
-
-        // Dibujar y disolver microgotas
-        let dropIdx = 0;
-        for (let i = 0; i < droplets.length; i += 1) {
-          const d = droplets[i];
-          const age = now - d.born;
-          if (age < DROPLET_LIFETIME_MS) {
-            d.x += d.vx * dt;
-            d.y += d.vy * dt;
-            d.vx *= 0.92;
-            d.vy *= 0.92;
-
-            const life = 1 - age / DROPLET_LIFETIME_MS;
-            const r = Math.max(0.3, d.radius * life);
-
-            ctx.beginPath();
-            ctx.arc(d.x, d.y, r, 0, Math.PI * 2);
-            ctx.fillStyle = `rgba(${rgb}, ${(life * 0.5).toFixed(3)})`;
-            ctx.fill();
-
-            droplets[dropIdx] = d;
-            dropIdx += 1;
-          }
-        }
-        droplets.length = dropIdx;
       }
 
       rafRef.current = window.requestAnimationFrame(render);
