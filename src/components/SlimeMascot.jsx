@@ -192,10 +192,13 @@ export function SlimeFigure({
   const swatch = palette?.swatch || accent;
   const activeMood = isGrabbed ? 'excited' : mood;
 
-  const rawX = Math.max(-4, Math.min(4, Number(lookOffset?.x) || 0));
-  const rawY = Math.max(-3.5, Math.min(3.5, Number(lookOffset?.y) || 0));
+  // Rango ampliado para que el seguimiento de mirada se distinga claramente incluso en tamaño pequeño
+  const rawX = Math.max(-11, Math.min(11, Number(lookOffset?.x) || 0));
+  const rawY = Math.max(-8, Math.min(8, Number(lookOffset?.y) || 0));
   const eyeX = flipX ? -rawX : rawX;
   const eyeY = rawY;
+  const faceX = eyeX * 0.42;
+  const faceY = eyeY * 0.42;
 
   return (
     <svg
@@ -220,7 +223,7 @@ export function SlimeFigure({
         </radialGradient>
       </defs>
 
-      {/* Sombra en el suelo (se reduce al levantarlo en el aire) */}
+      {/* Sombra en el suelo */}
       <ellipse
         cx="100"
         cy="176"
@@ -248,36 +251,72 @@ export function SlimeFigure({
       <circle cx="58" cy="86" r="3.2" fill="rgba(255, 255, 255, 0.55)" />
 
       {/* Mofletes */}
-      <ellipse cx={64 + eyeX * 0.4} cy={126 + eyeY * 0.4} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
-      <ellipse cx={136 + eyeX * 0.4} cy={126 + eyeY * 0.4} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+      <ellipse cx={64 + faceX} cy={126 + faceY} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+      <ellipse cx={136 + faceX} cy={126 + faceY} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
 
       {/* Ojos según el estado de ánimo */}
       {activeMood === 'sleepy' ? (
         <>
-          <path d="M70 114 Q78 120 86 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
-          <path d="M114 114 Q122 120 130 114" stroke="#1e1b2e" strokeWidth="3.2" strokeLinecap="round" />
+          <path
+            d={`M${70 + eyeX * 0.7} ${114 + eyeY * 0.7} Q${78 + eyeX * 0.7} ${120 + eyeY * 0.7} ${86 + eyeX * 0.7} ${114 + eyeY * 0.7}`}
+            stroke="#1e1b2e"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${114 + eyeX * 0.7} ${114 + eyeY * 0.7} Q${122 + eyeX * 0.7} ${120 + eyeY * 0.7} ${130 + eyeX * 0.7} ${114 + eyeY * 0.7}`}
+            stroke="#1e1b2e"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
         </>
       ) : activeMood === 'excited' ? (
         <>
-          <path d="M70 116 L78 108 L86 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-          <path d="M114 116 L122 108 L130 116" stroke="#1e1b2e" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d={`M${70 + eyeX * 0.7} ${116 + eyeY * 0.7} L${78 + eyeX * 0.7} ${108 + eyeY * 0.7} L${86 + eyeX * 0.7} ${116 + eyeY * 0.7}`}
+            stroke="#1e1b2e"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d={`M${114 + eyeX * 0.7} ${116 + eyeY * 0.7} L${122 + eyeX * 0.7} ${108 + eyeY * 0.7} L${130 + eyeX * 0.7} ${116 + eyeY * 0.7}`}
+            stroke="#1e1b2e"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         </>
       ) : (
         <>
-          <circle cx={78 + eyeX} cy={114 + eyeY} r="6.5" fill="#1e1b2e" />
-          <circle cx={80 + eyeX * 1.15} cy={111.5 + eyeY * 1.15} r="2.2" fill="#ffffff" />
-          <circle cx={122 + eyeX} cy={114 + eyeY} r="6.5" fill="#1e1b2e" />
-          <circle cx={124 + eyeX * 1.15} cy={111.5 + eyeY * 1.15} r="2.2" fill="#ffffff" />
+          <circle cx={78 + eyeX} cy={114 + eyeY} r="7.2" fill="#1e1b2e" />
+          <circle cx={80.2 + eyeX * 1.18} cy={111.2 + eyeY * 1.18} r="2.5" fill="#ffffff" />
+          <circle cx={122 + eyeX} cy={114 + eyeY} r="7.2" fill="#1e1b2e" />
+          <circle cx={124.2 + eyeX * 1.18} cy={111.2 + eyeY * 1.18} r="2.5" fill="#ffffff" />
         </>
       )}
 
       {/* Boquita */}
       {activeMood === 'excited' ? (
-        <path d="M92 126 Q100 138 108 126 Z" fill="#1e1b2e" />
+        <path
+          d={`M${92 + faceX * 0.8} ${126 + faceY * 0.8} Q${100 + faceX * 0.8} ${138 + faceY * 0.8} ${108 + faceX * 0.8} ${126 + faceY * 0.8} Z`}
+          fill="#1e1b2e"
+        />
       ) : activeMood === 'calm' ? (
-        <path d="M94 128 L106 128" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" />
+        <path
+          d={`M${94 + faceX * 0.8} ${128 + faceY * 0.8} L${106 + faceX * 0.8} ${128 + faceY * 0.8}`}
+          stroke="#1e1b2e"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
       ) : (
-        <path d="M92 126 Q100 134 108 126" stroke="#1e1b2e" strokeWidth="3" strokeLinecap="round" fill="none" />
+        <path
+          d={`M${92 + faceX * 0.8} ${126 + faceY * 0.8} Q${100 + faceX * 0.8} ${134 + faceY * 0.8} ${108 + faceX * 0.8} ${126 + faceY * 0.8}`}
+          stroke="#1e1b2e"
+          strokeWidth="3"
+          strokeLinecap="round"
+          fill="none"
+        />
       )}
 
       {/* Accesorio equipado */}

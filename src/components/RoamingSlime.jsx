@@ -9,6 +9,13 @@ const ROAM_QUOTES = [
   'Siempre vigilando vuestra lista.',
 ];
 
+const DROP_QUOTES = [
+  '¡Wiii, qué paseo por los aires!',
+  '¡Boing! Aquí me quedo un ratito.',
+  '¡Qué buenas vistas desde aquí!',
+  '¡Aterrizaje gelatinoso!',
+];
+
 export default function RoamingSlime({
   enabled = true,
   palette,
@@ -17,48 +24,156 @@ export default function RoamingSlime({
   onInteract,
 }) {
   const actorRef = useRef(null);
+  const bubbleTimerRef = useRef(0);
+
   const pointerRef = useRef({
     x: typeof window !== 'undefined' ? window.innerWidth * 0.5 : 500,
     y: typeof window !== 'undefined' ? window.innerHeight * 0.5 : 350,
-    active: false,
+    lastMovedAt: 0,
+  });
+
+  const simRef = useRef({
+    initialized: false,
+    posX: 300,
+    posY: 320,
+    targetX: 200,
+    targetY: 380,
+    pauseUntil: 0,
+    stepPhase: 0,
+    curiousUntil: 0,
+    nextCuriousRoll: 0,
+    lastGazeSync: 0,
+    currentLookX: 0,
+    currentLookY: 0,
+    // Física de agarre y estiramiento
+    isDragging: false,
+    hasDragged: false,
+    pointerId: null,
+    startClientX: 0,
+    startClientY: 0,
+    grabOffsetX: 38,
+    grabOffsetY: 30,
+    velX: 0,
+    velY: 0,
+    stretchX: 1,
+    stretchY: 1,
+    tiltDeg: 0,
+    reboundStart: 0,
   });
 
   const [facingLeft, setFacingLeft] = useState(false);
   const [lookOffset, setLookOffset] = useState({ x: 0, y: 0 });
   const [bubbleText, setBubbleText] = useState('');
   const [squish, setSquish] = useState(false);
+  const [isGrabbed, setIsGrabbed] = useState(false);
 
-  // Seguimiento pasivo del cursor
+  function showTimedBubble(text, ms = 2600) {
+    setBubbleText(text);
+    window.clearTimeout(bubbleTimerRef.current);
+    bubbleTimerRef.current = window.setTimeout(() => {
+      setBubbleText('');
+    }, ms);
+  }
+
+  // Escucha global del puntero (tanto para seguir con la mirada como para arrastrar sin perder agarre)
   useEffect(() => {
     if (!enabled) return undefined;
 
-    function handlePointerMove(e) {
+    function handleGlobalPointerMove(e) {
+      const now = performance.now();
       pointerRef.current.x = e.clientX;
       pointerRef.current.y = e.clientY;
-      pointerRef.current.active = true;
+      pointerRef.current.lastMovedAt = now;
+
+      const s = simRef.current;
+      // Al mover el ratón, el Slime te mira con curiosidad durante unos segundos
+      s.curiousUntil = Math.max(s.curiousUntil, now + 2600);
+
+      if (!s.isDragging) return;
+      if (s.pointerId !== null && e.pointerId !== undefined && e.pointerId !== s.pointerId) return;
+
+      if (!s.hasDragged && Math.hypot(e.clientX - s.startClientX, e.clientY - s.startClientY) > 5) {
+        s.hasDragged = true;
+      }
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const nextX = Math.max(16, Math.min(w - 92, e.clientX - s.grabOffsetX));
+      const nextY = Math.max(70, Math.min(h - 86, e.clientY - s.grabOffsetY));
+
+      const dx = nextX - s.posX;
+      const dy = nextY - s.posY;
+
+      s.velX = s.velX * 0.5 + dx * 0.5;
+      s.velY = s.velY * 0.5 + dy * 0.5;
+      s.posX = nextX;
+      s.posY = nextY;
+
+      if (Math.abs(dx) > 1.2) {
+        setFacingLeft(dx < 0);
+      }
     }
 
-    window.addEventListener('pointermove', handlePointerMove, { passive: true });
-    return () => window.removeEventListener('pointermove', handlePointerMove);
-  }, [enabled]);
+    function handleGlobalPointerUp(e) {
+      const s = simRef.current;
+      if (!s.isDragging) return;
+      if (s.pointerId !== null && e.pointerId !== undefined && e.pointerId !== s.pointerId) return;
 
-  // Movimiento 2D dando pasitos por toda la pantalla + mirada intermitente al cursor
+      const wasDragged = s.hasDragged;
+      s.isDragging = false;
+      s.pointerId = null;
+      setIsGrabbed(false);
+
+      if (!wasDragged) {
+        setSquish(true);
+        window.setTimeout(() => setSquish(false), 300);
+
+        const result = onInteract ? onInteract() : null;
+        if (result?.awardedToday) {
+          showTimedBubble('¡Mimo diario recibido! +10 monedas ✨', 2800);
+        } else {
+          const quote = ROAM_QUOTES[Math.floor(Math.random() * ROAM_QUOTES.length)];
+          showTimedBubble(quote, 2500);
+        }
+        return;
+      }
+
+      s.reboundStart = performance.now();
+      s.targetX = s.posX;
+      s.targetY = s.posY;
+      s.pauseUntil = performance.now() + 2600;
+
+      const quote = DROP_QUOTES[Math.floor(Math.random() * DROP_QUOTES.length)];
+      showTimedBubble(quote, 2200);
+    }
+
+    window.addEventListener('pointermove', handleGlobalPointerMove, { passive: true });
+    window.addEventListener('pointerup', handleGlobalPointerUp);
+    window.addEventListener('pointercancel', handleGlobalPointerUp);
+
+    return () => {
+      window.removeEventListener('pointermove', handleGlobalPointerMove);
+      window.removeEventListener('pointerup', handleGlobalPointerUp);
+      window.removeEventListener('pointercancel', handleGlobalPointerUp);
+    };
+  }, [enabled, onInteract]);
+
+  // Bucle principal: paseo 2D + estiramiento al arrastrar + rebote al soltar + mirada
   useEffect(() => {
     if (!enabled) return undefined;
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const s = simRef.current;
+    if (!s.initialized) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      s.posX = Math.max(48, Math.min(vw - 110, vw * 0.72));
+      s.posY = Math.max(120, Math.min(vh - 110, vh * 0.56));
+      s.targetX = Math.max(48, Math.min(vw - 110, vw * 0.28));
+      s.targetY = Math.max(120, Math.min(vh - 110, vh * 0.68));
+      s.nextCuriousRoll = performance.now() + 2000;
+      s.initialized = true;
+    }
 
-    let posX = Math.max(48, Math.min(vw - 110, vw * 0.74));
-    let posY = Math.max(120, Math.min(vh - 110, vh * 0.56));
-    let targetX = Math.max(48, Math.min(vw - 110, vw * 0.28));
-    let targetY = Math.max(120, Math.min(vh - 110, vh * 0.68));
-
-    let pauseUntil = 0;
-    let stepPhase = 0;
-    let watchingCursor = false;
-    let nextGazeSwitch = performance.now() + 3500;
-    let lastGazeSync = 0;
     let lastTime = performance.now();
     let rafId = 0;
 
@@ -70,159 +185,216 @@ export default function RoamingSlime({
       const minY = 104;
       const maxY = Math.max(minY + 100, h - 96);
 
-      // Mezcla paseos cortos (pasitos cerca) y trayectos largos por toda la pantalla
       const shortStep = Math.random() < 0.45;
       if (shortStep) {
         const angle = Math.random() * Math.PI * 2;
         const dist = 55 + Math.random() * 115;
-        targetX = Math.max(minX, Math.min(maxX, posX + Math.cos(angle) * dist));
-        targetY = Math.max(minY, Math.min(maxY, posY + Math.sin(angle) * dist));
+        s.targetX = Math.max(minX, Math.min(maxX, s.posX + Math.cos(angle) * dist));
+        s.targetY = Math.max(minY, Math.min(maxY, s.posY + Math.sin(angle) * dist));
       } else {
-        targetX = minX + Math.random() * (maxX - minX);
-        targetY = minY + Math.random() * (maxY - minY);
+        s.targetX = minX + Math.random() * (maxX - minX);
+        s.targetY = minY + Math.random() * (maxY - minY);
       }
 
-      pauseUntil = now + 900 + Math.random() * 2100;
+      s.pauseUntil = now + 900 + Math.random() * 2000;
     }
 
     function step(now) {
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
 
-      // Alternar de vez en cuando si mira al cursor o va a su aire
-      if (now >= nextGazeSwitch) {
-        watchingCursor = pointerRef.current.active && Math.random() < 0.42;
-        nextGazeSwitch = now + (watchingCursor ? 3200 + Math.random() * 2400 : 4500 + Math.random() * 5500);
-        if (!watchingCursor) {
-          setLookOffset({ x: 0, y: 0 });
-        }
-      }
-
       let bounceY = 0;
       let stepSquashX = 1;
       let stepSquashY = 1;
       let tiltDeg = 0;
 
-      if (now >= pauseUntil) {
-        const dx = targetX - posX;
-        const dy = targetY - posY;
-        const dist = Math.hypot(dx, dy);
+      if (s.isDragging) {
+        s.velX *= 0.84;
+        s.velY *= 0.84;
 
-        if (dist < 8) {
-          pickNewDestination(now);
-        } else {
-          const dirX = dx / dist;
-          const dirY = dy / dist;
-          if (Math.abs(dx) > 4) {
-            setFacingLeft(dx < 0);
-          }
+        const speed = Math.hypot(s.velX, s.velY);
+        const extraStretch = Math.min(0.32, speed * 0.015);
+        const targetStretchY = 1.28 + extraStretch;
+        const targetStretchX = 1 / Math.sqrt(targetStretchY);
+        const targetTilt = Math.max(-24, Math.min(24, -s.velX * 1.05));
 
-          // Velocidad modulada por ritmo de pasitos (acelera en el salto y frena al apoyar)
-          stepPhase += dt * 8.4;
-          const hopWave = Math.abs(Math.sin(stepPhase));
-          const stepSpeed = 24 + hopWave * 28;
+        s.stretchX += (targetStretchX - s.stretchX) * 0.28;
+        s.stretchY += (targetStretchY - s.stretchY) * 0.28;
+        s.tiltDeg += (targetTilt - s.tiltDeg) * 0.24;
 
-          posX += dirX * stepSpeed * dt;
-          posY += dirY * stepSpeed * dt;
-
-          bounceY = hopWave * 7.5;
-          stepSquashX = 1 + (0.5 - hopWave) * 0.09;
-          stepSquashY = 1 - (0.5 - hopWave) * 0.09;
-          tiltDeg = Math.sin(stepPhase) * 3.2;
-        }
+        bounceY = 14;
+        stepSquashX = s.stretchX;
+        stepSquashY = s.stretchY;
+        tiltDeg = s.tiltDeg;
       } else {
-        // Respiración suave mientras descansa en su sitio
-        const idleWave = Math.sin(now * 0.0032);
-        stepSquashX = 1 + idleWave * 0.025;
-        stepSquashY = 1 - idleWave * 0.025;
+        s.stretchX += (1 - s.stretchX) * 0.25;
+        s.stretchY += (1 - s.stretchY) * 0.25;
+        s.tiltDeg += (0 - s.tiltDeg) * 0.25;
+
+        let reboundX = 1;
+        let reboundY = 1;
+        if (s.reboundStart > 0) {
+          const elapsed = (now - s.reboundStart) / 1000;
+          if (elapsed < 0.78) {
+            const jellyWave = -Math.sin(elapsed * 20) * Math.exp(-elapsed * 5.2) * 0.36;
+            reboundY = 1 + jellyWave;
+            reboundX = 1 / Math.sqrt(Math.max(0.55, reboundY));
+          } else {
+            s.reboundStart = 0;
+          }
+        }
+
+        if (now >= s.nextCuriousRoll) {
+          s.nextCuriousRoll = now + 4500 + Math.random() * 4000;
+          if (pointerRef.current.lastMovedAt > 0 && Math.random() < 0.55) {
+            s.curiousUntil = Math.max(s.curiousUntil, now + 2600);
+          }
+        }
+
+        if (now >= s.pauseUntil) {
+          const dx = s.targetX - s.posX;
+          const dy = s.targetY - s.posY;
+          const dist = Math.hypot(dx, dy);
+
+          if (dist < 8) {
+            pickNewDestination(now);
+          } else {
+            const dirX = dx / dist;
+            const dirY = dy / dist;
+            if (Math.abs(dx) > 4 && now > s.curiousUntil) {
+              setFacingLeft(dx < 0);
+            }
+
+            s.stepPhase += dt * 8.4;
+            const hopWave = Math.abs(Math.sin(s.stepPhase));
+            const stepSpeed = 24 + hopWave * 28;
+
+            s.posX += dirX * stepSpeed * dt;
+            s.posY += dirY * stepSpeed * dt;
+
+            bounceY = hopWave * 7.5;
+            stepSquashX = (1 + (0.5 - hopWave) * 0.09) * reboundX * s.stretchX;
+            stepSquashY = (1 - (0.5 - hopWave) * 0.09) * reboundY * s.stretchY;
+            tiltDeg = Math.sin(s.stepPhase) * 3.2 + s.tiltDeg;
+          }
+        } else {
+          const idleWave = Math.sin(now * 0.0032);
+          stepSquashX = (1 + idleWave * 0.025) * reboundX * s.stretchX;
+          stepSquashY = (1 - idleWave * 0.025) * reboundY * s.stretchY;
+          tiltDeg = s.tiltDeg;
+        }
       }
 
-      // Profundidad: más arriba = un poco más lejos (0.76x), más abajo = más cerca (1.16x)
+      // Cálculo suave de mirada hacia el cursor cuando está curioso
+      let targetLookX = 0;
+      let targetLookY = 0;
+      if (!s.isDragging && now < s.curiousUntil && pointerRef.current.lastMovedAt > 0) {
+        const centerX = s.posX + 38;
+        const centerY = s.posY + 38;
+        const vx = pointerRef.current.x - centerX;
+        const vy = pointerRef.current.y - centerY;
+        const vDist = Math.hypot(vx, vy) || 1;
+        const strength = Math.min(1, vDist / 120);
+        targetLookX = (vx / vDist) * 10.5 * strength;
+        targetLookY = (vy / vDist) * 7.5 * strength;
+
+        if (Math.abs(vx) > 22) {
+          setFacingLeft(vx < 0);
+        }
+      }
+
+      s.currentLookX += (targetLookX - s.currentLookX) * 0.18;
+      s.currentLookY += (targetLookY - s.currentLookY) * 0.18;
+
+      if (now - s.lastGazeSync > 50) {
+        s.lastGazeSync = now;
+        setLookOffset({
+          x: Number(s.currentLookX.toFixed(2)),
+          y: Number(s.currentLookY.toFixed(2)),
+        });
+      }
+
       const h = Math.max(300, window.innerHeight);
-      const depthRatio = Math.max(0, Math.min(1, (posY - 100) / (h - 180)));
-      const depthScale = 0.76 + depthRatio * 0.4;
+      const depthRatio = Math.max(0, Math.min(1, (s.posY - 100) / (h - 180)));
+      const depthScale = 0.82 + depthRatio * 0.36;
 
       const finalScaleX = depthScale * stepSquashX;
       const finalScaleY = depthScale * stepSquashY;
 
       if (actorRef.current) {
-        actorRef.current.style.transform = `translate3d(${posX.toFixed(1)}px, ${(posY - bounceY).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${finalScaleX.toFixed(3)}, ${finalScaleY.toFixed(3)})`;
-      }
-
-      // Si está en modo curioso, orientar los ojitos hacia el cursor
-      if (watchingCursor && now - lastGazeSync > 75) {
-        lastGazeSync = now;
-        const centerX = posX + 36;
-        const centerY = posY + 36;
-        const vx = pointerRef.current.x - centerX;
-        const vy = pointerRef.current.y - centerY;
-        const vDist = Math.hypot(vx, vy) || 1;
-        const strength = Math.min(1, vDist / 180);
-
-        setLookOffset({
-          x: (vx / vDist) * 3.6 * strength,
-          y: (vy / vDist) * 2.8 * strength,
-        });
-
-        if (Math.abs(vx) > 28) {
-          setFacingLeft(vx < 0);
-        }
+        actorRef.current.style.transform = `translate3d(${s.posX.toFixed(1)}px, ${(s.posY - bounceY).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${finalScaleX.toFixed(3)}, ${finalScaleY.toFixed(3)})`;
       }
 
       rafId = window.requestAnimationFrame(step);
     }
 
     rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(bubbleTimerRef.current);
+    };
   }, [enabled]);
 
   if (!enabled) return null;
 
-  function handleClick() {
-    setSquish(true);
-    window.setTimeout(() => setSquish(false), 300);
+  function handlePointerDown(e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
 
-    const result = onInteract ? onInteract() : null;
-    if (result?.awardedToday) {
-      setBubbleText('¡Mimo diario recibido! +10 monedas ✨');
-    } else {
-      const quote = ROAM_QUOTES[Math.floor(Math.random() * ROAM_QUOTES.length)];
-      setBubbleText(quote);
-    }
+    const s = simRef.current;
+    s.isDragging = true;
+    s.hasDragged = false;
+    s.pointerId = e.pointerId ?? null;
+    s.startClientX = e.clientX;
+    s.startClientY = e.clientY;
+    s.grabOffsetX = e.clientX - s.posX;
+    s.grabOffsetY = e.clientY - s.posY;
+    s.velX = 0;
+    s.velY = 0;
+    s.reboundStart = 0;
 
-    window.setTimeout(() => setBubbleText(''), 2800);
+    setIsGrabbed(true);
+    setBubbleText('');
   }
 
   return (
-    <div className="roaming-slime-track" aria-hidden="true">
+    <div className="roaming-slime-track">
       <div ref={actorRef} className="roaming-slime-actor">
         {bubbleText && <div className="roaming-slime-bubble">{bubbleText}</div>}
-        <button
-          type="button"
-          onClick={handleClick}
-          title="Mimar al Slime (+10 monedas una vez al día)"
-          className={`slime-btn ${squish ? 'is-squishing' : ''}`}
+        <div
+          role="button"
+          tabIndex={0}
+          draggable={false}
+          onDragStart={(e) => e.preventDefault()}
+          onPointerDown={handlePointerDown}
+          aria-label="Agarrar o mimar al Slime"
+          title="Arrastra para mover al Slime o haz clic para mimarlo (+10 monedas al día)"
+          className={`slime-btn slime-grab-btn ${squish ? 'is-squishing' : ''}`}
           style={{
             background: 'transparent',
             border: 'none',
             padding: 0,
             boxShadow: 'none',
-            appearance: 'none',
-            WebkitAppearance: 'none',
             outline: 'none',
-            cursor: 'pointer',
+            cursor: isGrabbed ? 'grabbing' : 'grab',
             pointerEvents: 'auto',
+            touchAction: 'none',
+            userSelect: 'none',
+            WebkitUserSelect: 'none',
+            WebkitUserDrag: 'none',
           }}
         >
           <SlimeFigure
             palette={palette}
             mood={mood}
-            size={72}
+            size={76}
             accessory={accessory}
             flipX={facingLeft}
+            isGrabbed={isGrabbed}
             lookOffset={lookOffset}
           />
-        </button>
+        </div>
       </div>
     </div>
   );
