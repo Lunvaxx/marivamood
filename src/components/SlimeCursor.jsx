@@ -23,6 +23,7 @@ export default function SlimeCursor({ enabled = true }) {
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let width = window.innerWidth;
     let height = window.innerHeight;
+    let hasDrawnTrail = false;
 
     function resize() {
       dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -33,6 +34,7 @@ export default function SlimeCursor({ enabled = true }) {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      hasDrawnTrail = false;
     }
 
     resize();
@@ -62,10 +64,8 @@ export default function SlimeCursor({ enabled = true }) {
         arrowEl.style.opacity = '1';
       }
 
-      // Posicionar la punta exacta de la flechita en (clientX, clientY) sin retraso
       arrowEl.style.transform = `translate3d(${(pointerX - 3).toFixed(1)}px, ${(pointerY - 3).toFixed(1)}px, 0)`;
 
-      // La estela nace ligeramente detrás de la flecha para no tapar la punta
       trail.push({
         x: pointerX + 7,
         y: pointerY + 9,
@@ -86,7 +86,20 @@ export default function SlimeCursor({ enabled = true }) {
     window.addEventListener('pointerleave', onPointerLeave, { passive: true });
 
     function render(now) {
-      if (now - lastColorRead > 350) {
+      while (trail.length > 0 && now - trail[0].t > MAX_AGE_MS) {
+        trail.shift();
+      }
+
+      if (!visible || trail.length <= 2) {
+        if (hasDrawnTrail) {
+          ctx.clearRect(0, 0, width, height);
+          hasDrawnTrail = false;
+        }
+        rafId = window.requestAnimationFrame(render);
+        return;
+      }
+
+      if (now - lastColorRead > 400) {
         lastColorRead = now;
         const cssAccent = getComputedStyle(document.documentElement)
           .getPropertyValue('--accent')
@@ -95,38 +108,32 @@ export default function SlimeCursor({ enabled = true }) {
       }
 
       ctx.clearRect(0, 0, width, height);
+      hasDrawnTrail = true;
 
-      while (trail.length > 0 && now - trail[0].t > MAX_AGE_MS) {
-        trail.shift();
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      for (let i = 1; i < trail.length - 1; i += 1) {
+        const p0 = trail[i - 1];
+        const p1 = trail[i];
+        const p2 = trail[i + 1];
+        const midX = (p1.x + p2.x) * 0.5;
+        const midY = (p1.y + p2.y) * 0.5;
+
+        const age = (now - p1.t) / MAX_AGE_MS;
+        const life = Math.max(0, 1 - age);
+
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.quadraticCurveTo(p1.x, p1.y, midX, midY);
+        ctx.strokeStyle = accentColor;
+        ctx.globalAlpha = life * 0.45;
+        ctx.lineWidth = Math.max(1.2, life * 7.5);
+        ctx.stroke();
       }
 
-      if (visible && trail.length > 2) {
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
-        for (let i = 1; i < trail.length - 1; i += 1) {
-          const p0 = trail[i - 1];
-          const p1 = trail[i];
-          const p2 = trail[i + 1];
-          const midX = (p1.x + p2.x) * 0.5;
-          const midY = (p1.y + p2.y) * 0.5;
-
-          const age = (now - p1.t) / MAX_AGE_MS;
-          const life = Math.max(0, 1 - age);
-
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y);
-          ctx.quadraticCurveTo(p1.x, p1.y, midX, midY);
-          ctx.strokeStyle = accentColor;
-          ctx.globalAlpha = life * 0.45;
-          ctx.lineWidth = Math.max(1.2, life * 7.5);
-          ctx.stroke();
-        }
-
-        ctx.restore();
-      }
-
+      ctx.restore();
       rafId = window.requestAnimationFrame(render);
     }
 
@@ -179,7 +186,6 @@ export default function SlimeCursor({ enabled = true }) {
             </linearGradient>
           </defs>
 
-          {/* Cuerpo redondeado de la flechita */}
           <path
             d="M3.5 3.5 L3.5 21.2 C3.5 22.3 4.8 22.9 5.6 22.1 L9.6 18.3 L12.9 24.6 C13.4 25.5 14.5 25.8 15.4 25.3 C16.3 24.8 16.6 23.7 16.1 22.8 L12.8 16.5 L18.4 16.5 C19.5 16.5 20.1 15.2 19.3 14.4 L5.6 2.8 C4.7 2.1 3.5 2.6 3.5 3.5 Z"
             fill={`url(#cursor-grad-${uid})`}
@@ -188,7 +194,6 @@ export default function SlimeCursor({ enabled = true }) {
             strokeLinejoin="round"
           />
 
-          {/* Detalle brillante interior */}
           <circle cx="8.3" cy="11.2" r="1.7" fill="#ffffff" fillOpacity="0.85" />
         </svg>
       </div>

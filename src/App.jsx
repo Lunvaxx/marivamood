@@ -85,7 +85,7 @@ export default function App() {
   const [themeMode, setThemeMode] = useState(initial.theme);
   const [mood, setMood] = useState('happy');
   const [phraseIdx, setPhraseIdx] = useState(0);
-  const [slimeTaps, setSlimeTaps] = useState(() => getSlimeTaps());
+  const [, setSlimeTaps] = useState(() => getSlimeTaps());
   const [dailyPetDays, setDailyPetDays] = useState(() => getStoredDailyPetDays('default'));
   const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
   const [followCursor, setFollowCursor] = useState(() => getInitialFollowPref());
@@ -586,9 +586,15 @@ export default function App() {
       plansDone,
       totalHours: Math.floor(totalMinutes / 60),
       reviewsCount: myVerifiedReviewsCount,
-      slimeTaps,
+      dailyPetCount: dailyPetDays.length,
     });
-  }, [roomItems.length, completedItems, completedCount, myVerifiedReviewsCount, slimeTaps]);
+  }, [
+    roomItems.length,
+    completedItems,
+    completedCount,
+    myVerifiedReviewsCount,
+    dailyPetDays.length,
+  ]);
 
   const unlockedAchievements = evaluatedAchievements.filter((a) => a.unlocked);
 
@@ -896,7 +902,7 @@ export default function App() {
             activeRoom={activeRoom}
             items={roomItems}
             reviewsCount={myVerifiedReviewsCount}
-            slimeTaps={slimeTaps}
+            dailyPetCount={dailyPetDays.length}
             onNavigate={setActiveView}
           />
         ) : activeView === 'admin' && profile?.role === 'admin' ? (
