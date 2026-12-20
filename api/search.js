@@ -5,6 +5,122 @@ import {
   searchWikipedia,
 } from './_lib/wikimedia.js';
 
+const USER_AGENT = 'MarivaMood/1.0 (https://marivamood.vercel.app; contact@marivamood.vercel.app)';
+
+const NON_SCREEN_REGEX =
+  /\b(videojuego|videojuegos|video game|manga|serie de manga|álbum|album|canción|cancion|sencillo|single|banda sonora|soundtrack|novela|libro|comic|cómic|personaje|episodio|temporada \d+)\b/i;
+
+const SERIES_HINT_REGEX =
+  /\b(serie|series|anime|animación japonesa|telenovela|miniserie|sitcom|tv series|television series|animated series)\b/i;
+
+const MOVIE_HINT_REGEX =
+  /\b(película|pelicula|film|movie|largometraje|cortometraje|documental)\b/i;
+
+function inferCandidateCategory(item) {
+  if (item.category === 'movie' || item.category === 'series') return item.category;
+  const desc = `${item.title || ''} ${item.description || ''}`;
+  if (SERIES_HINT_REGEX.test(desc)) return 'series';
+  if (MOVIE_HINT_REGEX.test(desc)) return 'movie';
+  return null;
+}
+
+function stripHtml(html) {
+  return String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function searchTvMazeSeries(query, limit = 8) {
+  try {
+    const res = await fetch(
+      `https://api.tvmaze.com/search/shows?q=${encodeURIComponent(query)}`,
+      { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } }
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    if (!Array.isArray(data)) return [];
+
+    return data
+      .slice(0, limit)
+      .map((entry) => {
+        const show = entry?.show;
+        if (!show?.id || !show?.name) return null;
+        const year = show.premiered ? Number(String(show.premiered).slice(0, 4)) : null;
+        const synopsis = stripHtml(show.summary).slice(0, 1000) || null;
+        const coverUrl = show.image?.original || show.image?.medium || null;
+        const typeLabel = show.type === 'Animation' ? 'Serie de animación / anime' : 'Serie de TV';
+        return {
+          source: 'tvmaze',
+          external_id: String(show.id),
+          category: 'series',
+          title: show.name,
+          original_title: show.name,
+          year: Number.isFinite(year) ? year : null,
+          synopsis,
+          genres: Array.isArray(show.genres) ? show.genres.slice(0, 5) : [],
+          cover_url: coverUrl,
+          wiki_url: show.url || null,
+          description: [typeLabel, year ? `(${year})` : null].filter(Boolean).join(' '),
+        };
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+async function searchItunesMovies(query, limit = 8) {
+  try {
+    const params = new URLSearchParams({
+      term: query,
+      media: 'movie',
+      entity: 'movie',
+      country: 'es',
+      limit: String(limit),
+    });
+    const res = await fetch(`https://itunes.apple.com/search?${params.toString()}`, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const results = Array.isArray(data?.results) ? data.results : [];
+
+    return results
+      .map((m) => {
+        if (!m?.trackId || !m?.trackName) return null;
+        const year = m.releaseDate ? Number(String(m.releaseDate).slice(0, 4)) : null;
+        const durationMinutes =
+          typeof m.trackTimeMillis === 'number' && m.trackTimeMillis > 0
+            ? Math.round(m.trackTimeMillis / 60000)
+            : null;
+        const coverUrl =
+          typeof m.artworkUrl100 === 'string'
+            ? m.artworkUrl100.replace('100x100bb', '600x600bb')
+            : null;
+        return {
+          source: 'itunes',
+          external_id: String(m.trackId),
+          category: 'movie',
+          title: m.trackName,
+          original_title: m.trackName,
+          year: Number.isFinite(year) ? year : null,
+          duration_minutes: durationMinutes,
+          synopsis: stripHtml(m.longDescription || m.shortDescription).slice(0, 1000) || null,
+          genres: m.primaryGenreName ? [m.primaryGenreName] : [],
+          cover_url: coverUrl,
+          wiki_url: m.trackViewUrl || null,
+          description: ['Película', year ? `(${year})` : null, m.primaryGenreName]
+            .filter(Boolean)
+            .join(' · '),
+        };
+      })
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
@@ -103,21 +219,58 @@ export default async function handler(req, res) {
 
     if (forceRemote || localResults.length < 5) {
       try {
-        const candidates = await searchWikidata(q, 8);
-        remoteResults = candidates.length > 0 ? candidates : await searchWikipedia(q, 6);
+        const tasks = [];
+
+        if (category !== 'movie') {
+          tasks.push(searchTvMazeSeries(q, 6));
+        }
+        if (category !== 'series') {
+          tasks.push(searchItunesMovies(q, 6));
+        }
+
+        const wikidataQuery =
+          category === 'movie'
+            ? `${q} película`
+            : category === 'series'
+              ? `${q} serie`
+              : q;
+
+        tasks.push(
+          searchWikidata(wikidataQuery, 12).then((resWd) =>
+            resWd.length > 0 ? resWd : searchWikipedia(wikidataQuery, 8)
+          )
+        );
+
+        const settled = await Promise.all(tasks);
+        const combined = settled.flat();
 
         const knownKeys = new Set(
           localResults
             .filter((item) => item.external_id)
             .map((item) => `${item.source}:${item.external_id}`)
         );
+        const seenRemote = new Set();
 
-        remoteResults = remoteResults.filter(
-          (item) => !knownKeys.has(`${item.source}:${item.external_id}`)
-        );
+        for (const rawItem of combined) {
+          const dedupKey = `${rawItem.source}:${rawItem.external_id}`;
+          if (knownKeys.has(dedupKey) || seenRemote.has(dedupKey)) continue;
+
+          // Descartar videojuegos, manga, música o libros
+          if (NON_SCREEN_REGEX.test(rawItem.description || '')) continue;
+
+          const detectedCategory = inferCandidateCategory(rawItem);
+          if (category === 'movie' && detectedCategory === 'series') continue;
+          if (category === 'series' && detectedCategory === 'movie') continue;
+
+          seenRemote.add(dedupKey);
+          remoteResults.push({
+            ...rawItem,
+            category: detectedCategory || category || null,
+          });
+        }
       } catch (err) {
         if (err.status === 429) remoteLimited = true;
-        else console.error('Error buscando en Wikimedia:', err);
+        else console.error('Error buscando externamente:', err);
       }
     }
 
@@ -125,7 +278,7 @@ export default async function handler(req, res) {
       ok: true,
       query: q,
       local: localResults,
-      remote: remoteResults,
+      remote: remoteResults.slice(0, 12),
       remote_limited: remoteLimited,
     });
   } catch (err) {

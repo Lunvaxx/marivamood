@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { apiFetch } from '../lib/api.js';
 import { supabase } from '../lib/supabase.js';
 import { SlimeFigure } from './SlimeMascot.jsx';
 
@@ -87,6 +88,7 @@ export default function AiSlimeDock({
   roomItems = [],
   activePalette,
   onItemAdded,
+  onCatalogUpdated,
   onMoodChange,
 }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -129,6 +131,33 @@ export default function AiSlimeDock({
     }
 
     return data;
+  }
+
+  async function ensureSuggestionsInGlobalCatalog(suggestions) {
+    const screenItems = suggestions.filter(
+      (s) => s && (s.category === 'movie' || s.category === 'series') && !s.inRoomAlready
+    );
+    if (screenItems.length === 0) return;
+
+    try {
+      const res = await apiFetch('/api/resolve', {
+        method: 'POST',
+        body: {
+          action: 'ensure_catalog',
+          items: screenItems.map((s) => ({
+            title: s.title,
+            category: s.category,
+            year: s.year || null,
+            synopsis: s.synopsis || null,
+          })),
+        },
+      });
+      if (Array.isArray(res?.added) && res.added.length > 0 && onCatalogUpdated) {
+        onCatalogUpdated(res.added);
+      }
+    } catch {
+      // Silencioso para no interrumpir el chat
+    }
   }
 
   async function sendQuestion(rawQuestion) {
@@ -179,7 +208,6 @@ export default function AiSlimeDock({
       let response = await callAiTask(token, chosenTask, question);
       let result = response?.result || {};
 
-      // Si buscó en la lista pendiente pero no encontró coincidencias, pedimos ideas nuevas
       if (
         chosenTask === 'mood_search' &&
         result.valido !== false &&
@@ -272,6 +300,9 @@ export default function AiSlimeDock({
           suggestions,
         },
       ]);
+
+      // Si no estaban en el catálogo global, los añade automáticamente para todos
+      ensureSuggestionsInGlobalCatalog(suggestions);
 
       if (onMoodChange) onMoodChange('excited');
     } catch (err) {

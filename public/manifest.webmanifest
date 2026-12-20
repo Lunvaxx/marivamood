@@ -1,26 +1,19 @@
 {
   "name": "Mariva Mood",
   "short_name": "Mariva Mood",
+  "description": "Catálogo compartido de películas, series y planes con tu Slime",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#141414",
-  "theme_color": "#1d7d4e",
+  "orientation": "portrait-primary",
+  "background_color": "#0e1714",
+  "theme_color": "#15231e",
   "icons": [
     {
-      "src": "/slime-app-icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png"
-    },
-    {
-      "src": "/slime-app-icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png"
-    },
-    {
-      "src": "/slime-app-icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
+      "src": "/slime-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
     }
   ]
 }

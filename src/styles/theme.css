@@ -4512,3 +4512,211 @@ a.btn-secondary {
   line-height: 1.45;
 }
 
+/* === Menú de usuario integrado en topbar === */
+.user-menu-wrap {
+  position: relative;
+}
+
+.user-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.16));
+  background: var(--surface-elevated, rgba(255, 255, 255, 0.08));
+  color: inherit;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.user-menu-avatar,
+.user-menu-initials {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  background: var(--accent-primary, #34d399);
+  color: #0b1512;
+}
+
+.user-menu-dropdown {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  min-width: 220px;
+  padding: 0.5rem;
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.user-menu-header {
+  padding: 0.45rem 0.65rem 0.6rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.82rem;
+}
+
+.user-menu-header span {
+  opacity: 0.7;
+  font-size: 0.75rem;
+  word-break: break-all;
+}
+
+.user-menu-item {
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: inherit;
+  padding: 0.52rem 0.7rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.user-menu-item:hover,
+.user-menu-item.is-active {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.user-menu-item.is-danger {
+  color: #fda4af;
+}
+
+.user-menu-divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 0.25rem 0;
+}
+
+/* === Modal de instalación PWA y guía de salas === */
+.install-steps-grid,
+.rooms-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+}
+
+.rooms-guide-card {
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+/* === Filtros, carátulas y paginación del catálogo === */
+.catalog-filter-bar {
+  align-items: center;
+}
+
+.catalog-genre-select {
+  appearance: auto;
+  cursor: pointer;
+}
+
+.catalog-remote-box {
+  padding: 0.9rem 1rem;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.catalog-poster-art {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.85rem;
+}
+
+.catalog-poster-frame {
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  color: rgba(255, 255, 255, 0.9);
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.catalog-poster-monogram {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.catalog-poster-stamp {
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  opacity: 0.75;
+}
+
+.catalog-pagination {
+  margin-top: 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.catalog-page-numbers {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+
+.catalog-page-dots {
+  padding: 0 0.3rem;
+  opacity: 0.65;
+}
+
+.poster-upload-box {
+  margin-bottom: 0.85rem;
+}
+
+.realtime-toast {
+  position: fixed;
+  bottom: 1.25rem;
+  left: 1.25rem;
+  z-index: 140;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(15, 26, 22, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f8fafc;
+  font-size: 0.84rem;
+  backdrop-filter: blur(12px);
+}
+
+.realtime-toast-close {
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.75;
+  cursor: pointer;
+}
+

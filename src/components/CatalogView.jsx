@@ -716,6 +716,7 @@ export default function CatalogView({
   roomItems = [],
   pendingCount = 0,
   isAdmin = false,
+  refreshNonce = 0,
   onItemAdded,
   onOpenDecider,
   onNavigate,
@@ -740,7 +741,6 @@ export default function CatalogView({
   const [feedback, setFeedback] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
 
-  // Estado del editor de portadas exclusivo para admin
   const [posterEditorItem, setPosterEditorItem] = useState(null);
   const [posterUrlInput, setPosterUrlInput] = useState('');
   const [savingPoster, setSavingPoster] = useState(false);
@@ -762,7 +762,7 @@ export default function CatalogView({
 
   useEffect(() => {
     loadGlobalCatalog();
-  }, [loadGlobalCatalog]);
+  }, [loadGlobalCatalog, refreshNonce]);
 
   const roomItemByCatalogId = useMemo(() => {
     const map = new Map();
@@ -794,7 +794,6 @@ export default function CatalogView({
     return merged;
   }, [catalogItems]);
 
-  // Lista única de géneros ordenados alfabéticamente para el desplegable
   const availableGenres = useMemo(() => {
     const genreMap = new Map();
     for (const item of combinedCatalog) {
@@ -1035,50 +1034,71 @@ export default function CatalogView({
     }
   }
 
-  async function handleSearchSubmit(event) {
-    event.preventDefault();
-    const clean = searchQuery.trim();
-    if (clean.length < 2) {
-      setRemoteSearchResults([]);
+  const runRemoteSearch = useCallback(
+    async (rawQuery, nextType = filterType) => {
+      const clean = String(rawQuery || '').trim();
+      if (clean.length < 2) {
+        setRemoteSearchResults([]);
+        setSearchInfo('');
+        return;
+      }
+
+      setSearchingRemote(true);
       setSearchInfo('');
-      return;
-    }
+      setFeedback(null);
 
-    setSearchingRemote(true);
-    setSearchInfo('');
-    setFeedback(null);
+      try {
+        const params = new URLSearchParams({ q: clean, remote: '1' });
+        if (nextType === 'movie' || nextType === 'series') {
+          params.set('category', nextType);
+        }
 
-    try {
-      const params = new URLSearchParams({ q: clean, remote: '1' });
-      if (filterType === 'movie' || filterType === 'series') {
-        params.set('category', filterType);
+        const data = await apiFetch(`/api/search?${params.toString()}`);
+        const local = Array.isArray(data?.local) ? data.local : [];
+        const remote = Array.isArray(data?.remote) ? data.remote : [];
+
+        if (local.length > 0) {
+          setCatalogItems((prev) => {
+            const existingIds = new Set(prev.map((p) => p.id));
+            const fresh = local.filter((l) => l.id && !existingIds.has(l.id));
+            return fresh.length > 0 ? [...fresh, ...prev] : prev;
+          });
+        }
+
+        setRemoteSearchResults(remote);
+        if (remote.length === 0 && local.length === 0) {
+          setSearchInfo(
+            nextType === 'movie'
+              ? 'No encontramos películas con ese nombre. Prueba en inglés o cambia a «Todas».'
+              : nextType === 'series'
+                ? 'No encontramos series con ese nombre. Prueba en inglés o cambia a «Todas».'
+                : 'No encontramos coincidencias exactas. Prueba con otro título o en inglés.'
+          );
+        } else if (remote.length > 0) {
+          setSearchInfo(
+            'Pulsa «+ Peli al catálogo» o «+ Serie al catálogo» para guardarla con su portada.'
+          );
+        }
+        if (onMoodChange) onMoodChange(remote.length + local.length > 0 ? 'excited' : 'calm');
+      } catch (error) {
+        setSearchInfo(error?.message || 'No se pudo completar la búsqueda externa.');
+      } finally {
+        setSearchingRemote(false);
       }
+    },
+    [filterType, onMoodChange]
+  );
 
-      const data = await apiFetch(`/api/search?${params.toString()}`);
-      const local = Array.isArray(data?.local) ? data.local : [];
-      const remote = Array.isArray(data?.remote) ? data.remote : [];
+  function handleSearchSubmit(event) {
+    event.preventDefault();
+    runRemoteSearch(searchQuery, filterType);
+  }
 
-      if (local.length > 0) {
-        setCatalogItems((prev) => {
-          const existingIds = new Set(prev.map((p) => p.id));
-          const fresh = local.filter((l) => l.id && !existingIds.has(l.id));
-          return fresh.length > 0 ? [...fresh, ...prev] : prev;
-        });
-      }
-
-      setRemoteSearchResults(remote);
-      if (remote.length === 0 && local.length === 0) {
-        setSearchInfo('No encontramos coincidencias exactas. Prueba con otro título o en inglés.');
-      } else if (remote.length > 0) {
-        setSearchInfo(
-          'Pulsa «+ Peli al catálogo» o «+ Serie al catálogo» para guardarla con su portada.'
-        );
-      }
-      if (onMoodChange) onMoodChange(remote.length + local.length > 0 ? 'excited' : 'calm');
-    } catch (error) {
-      setSearchInfo(error?.message || 'No se pudo completar la búsqueda externa.');
-    } finally {
-      setSearchingRemote(false);
+  function handleFilterTypeChange(nextType) {
+    setFilterType(nextType);
+    setCurrentPage(1);
+    if (searchQuery.trim().length >= 2 && (nextType === 'movie' || nextType === 'series' || nextType === 'all')) {
+      runRemoteSearch(searchQuery, nextType);
     }
   }
 
@@ -1125,13 +1145,27 @@ export default function CatalogView({
       let resolvedCatalog = null;
       let resolvedRoomItem = null;
 
-      if (item.external_id && (item.source === 'wikidata' || item.source === 'wikipedia')) {
+      if (
+        item.external_id &&
+        (item.source === 'wikidata' ||
+          item.source === 'wikipedia' ||
+          item.source === 'tvmaze' ||
+          item.source === 'itunes')
+      ) {
         const res = await apiFetch('/api/resolve', {
           method: 'POST',
           body: {
             source: item.source,
             external_id: item.external_id,
             category: preferredCategory || item.category || undefined,
+            title: item.title,
+            original_title: item.original_title || item.title,
+            year: item.year ?? null,
+            duration_minutes: item.duration_minutes ?? null,
+            synopsis: item.synopsis || null,
+            genres: Array.isArray(item.genres) ? item.genres : [],
+            cover_url: item.cover_url || null,
+            wiki_url: item.wiki_url || null,
             room_id: activeRoom?.id || null,
             add_to_room: Boolean(activeRoom),
           },
@@ -1260,10 +1294,7 @@ export default function CatalogView({
               key={tab.id}
               type="button"
               className={`chip chip-btn ${filterType === tab.id ? 'is-active' : ''}`}
-              onClick={() => {
-                setFilterType(tab.id);
-                setCurrentPage(1);
-              }}
+              onClick={() => handleFilterTypeChange(tab.id)}
             >
               {tab.label}
             </button>
@@ -1300,8 +1331,13 @@ export default function CatalogView({
           {searchInfo && <p className="panel-subtitle">{searchInfo}</p>}
           {remoteSearchResults.length > 0 && (
             <div className="search-results">
-              {remoteSearchResults.slice(0, 6).map((rem) => {
+              {remoteSearchResults.slice(0, 8).map((rem) => {
                 const key = `${rem.source}:${rem.external_id}`;
+                const showMovieBtn =
+                  filterType !== 'series' && rem.category !== 'series';
+                const showSeriesBtn =
+                  filterType !== 'movie' && rem.category !== 'movie';
+
                 return (
                   <div key={key} className="search-result-item">
                     <div className="search-result-header">
@@ -1312,22 +1348,26 @@ export default function CatalogView({
                         )}
                       </div>
                       <div className="hero-actions">
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          disabled={busyKey === key}
-                          onClick={() => handleAddCatalogOrRoom(rem, 'movie')}
-                        >
-                          {busyKey === key ? 'Guardando…' : '+ Peli al catálogo'}
-                        </button>
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          disabled={busyKey === key}
-                          onClick={() => handleAddCatalogOrRoom(rem, 'series')}
-                        >
-                          {busyKey === key ? 'Guardando…' : '+ Serie al catálogo'}
-                        </button>
+                        {showMovieBtn && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={busyKey === key}
+                            onClick={() => handleAddCatalogOrRoom(rem, 'movie')}
+                          >
+                            {busyKey === key ? 'Guardando…' : '+ Peli al catálogo'}
+                          </button>
+                        )}
+                        {showSeriesBtn && (
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={busyKey === key}
+                            onClick={() => handleAddCatalogOrRoom(rem, 'series')}
+                          >
+                            {busyKey === key ? 'Guardando…' : '+ Serie al catálogo'}
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1519,7 +1559,6 @@ export default function CatalogView({
         </>
       )}
 
-      {/* Modal flotante de detalle (Ficha) */}
       {selectedDetail &&
         createPortal(
           <div
@@ -1640,7 +1679,6 @@ export default function CatalogView({
           document.body
         )}
 
-      {/* Modal flotante exclusivo de administrador para subir o pegar portada */}
       {isAdmin &&
         posterEditorItem &&
         createPortal(

@@ -1,32 +1,26 @@
 <!doctype html>
-<html lang="es" data-theme="night" data-palette="sage">
+<html lang="es">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Mariva Mood</title>
-    <meta
-      name="description"
-      content="Tu refugio para decidir juntos qué ver, jugar o hacer"
-    />
-    <meta name="theme-color" content="#172017" />
+    <meta name="theme-color" content="#15231e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <link id="app-manifest" rel="manifest" href="/api/manifest?color=sage" />
-    <link id="app-apple-icon" rel="apple-touch-icon" href="/icons/icon-sage-192.png" />
-    <link id="app-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-/>
-      <link rel="apple-touch-icon" sizes="180x180" href="/slime-app-icon-180.png" />
-<link rel="manifest" href="/manifest.webmanifest" />
-<meta name="theme-color" content="#1d7d4e" />
-    />
+    <meta name="apple-mobile-web-app-title" content="Mariva Mood" />
+    <link rel="icon" type="image/svg+xml" href="/slime-icon.svg" />
+    <link rel="apple-touch-icon" href="/slime-icon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js').catch(() => {});
+        });
+      }
+    </script>
   </body>
 </html>

@@ -1,115 +1,177 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import AdminPanel from './components/AdminPanel.jsx';
-import AiSlimeDock from './components/AiSlimeDock.jsx';
-import AuthPanel from './components/AuthPanel.jsx';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { supabase, isSupabaseConfigured } from './lib/supabase.js';
+import { PALETTES, applyTheme } from './lib/themes.js';
+import { evaluateAchievements, calculateEarnedCoins } from './lib/achievements.js';
+import { useRoomRealtime } from './hooks/useRoomRealtime.js';
 import CabinScene from './components/CabinScene.jsx';
-import CatalogView from './components/CatalogView.jsx';
-import InstallAppModal from './components/InstallAppModal.jsx';
-import QuickDeciderModal from './components/QuickDeciderModal.jsx';
 import RoamingSlime from './components/RoamingSlime.jsx';
-import RoomHubCard from './components/RoomHubCard.jsx';
-import RoomItemsPanel from './components/RoomItemsPanel.jsx';
-import RoomsPanel from './components/RoomsPanel.jsx';
-import SettingsView from './components/SettingsView.jsx';
-import SlimeCursor from './components/SlimeCursor.jsx';
+import AiSlimeDock from './components/AiSlimeDock.jsx';
+import QuickDeciderModal from './components/QuickDeciderModal.jsx';
+import InstallAppModal from './components/InstallAppModal.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
+import AuthPanel from './components/AuthPanel.jsx';
+import CatalogView from './components/CatalogView.jsx';
+import RoomHubCard from './components/RoomHubCard.jsx';
+import RoomsPanel from './components/RoomsPanel.jsx';
+import RoomItemsPanel from './components/RoomItemsPanel.jsx';
 import SlimeWardrobeView from './components/SlimeWardrobeView.jsx';
 import StatsView from './components/StatsView.jsx';
+import AdminPanel from './components/AdminPanel.jsx';
+import SettingsView from './components/SettingsView.jsx';
 import UserMenu from './components/UserMenu.jsx';
-import { useRoomRealtime } from './hooks/useRoomRealtime.js';
-import {
-  calculateEarnedCoins,
-  evaluateAchievements,
-  getSlimeTaps,
-  getStoredAccessory,
-  getStoredDailyPetDays,
-  getStoredOwnedAccessories,
-  getStoredSpentCoins,
-  getTodayDateKey,
-  incrementSlimeTaps,
-  setStoredAccessory,
-  setStoredDailyPetDays,
-  setStoredOwnedAccessories,
-  setStoredSpentCoins,
-} from './lib/achievements.js';
-import { applyTheme, getInitialPreferences, getPaletteById } from './lib/palettes.js';
-import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 
+const CURSOR_PREF_KEY = 'marivamood_slime_cursor_v1';
+const TAPS_STORAGE_KEY = 'marivamood_slime_taps_v1';
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
 const MAIN_TABS = [
+  { id: 'catalog', label: 'Catálogo' },
   { id: 'rooms', label: 'Salas y Listas' },
-  { id: 'slime', label: 'Slime y Tienda' },
-  { id: 'stats', label: 'Estadísticas' },
+  { id: 'slime', label: 'Mi Slime' },
 ];
-
-const CURSOR_PREF_KEY = 'marivamood_slime_cursor';
-const FOLLOW_CURSOR_KEY = 'marivamood_slime_follow';
 
 function activeRoomStorageKey(userId) {
   return `marivamood_active_room_${userId}`;
 }
 
-function getInitialCursorPref() {
+function getTodayDateKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getStoredAccessory(scopeId) {
   try {
-    return localStorage.getItem(CURSOR_PREF_KEY) !== 'off';
+    return localStorage.getItem(`marivamood_acc_${scopeId}`) || 'none';
   } catch {
-    return true;
+    return 'none';
   }
 }
 
-function getInitialFollowPref() {
+function setStoredAccessory(scopeId, value) {
   try {
-    return localStorage.getItem(FOLLOW_CURSOR_KEY) !== 'off';
+    localStorage.setItem(`marivamood_acc_${scopeId}`, value || 'none');
   } catch {
-    return true;
+    // Ignorar si no hay almacenamiento
+  }
+}
+
+function getStoredOwnedAccessories(userId) {
+  try {
+    const raw = localStorage.getItem(`marivamood_owned_acc_${userId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function setStoredOwnedAccessories(userId, list) {
+  try {
+    localStorage.setItem(`marivamood_owned_acc_${userId}`, JSON.stringify(list));
+  } catch {
+    // Ignorar
+  }
+}
+
+function getStoredSpentCoins(userId) {
+  try {
+    return Number(localStorage.getItem(`marivamood_spent_coins_${userId}`)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function setStoredSpentCoins(userId, amount) {
+  try {
+    localStorage.setItem(`marivamood_spent_coins_${userId}`, String(amount));
+  } catch {
+    // Ignorar
+  }
+}
+
+function getStoredDailyPetDays(userId) {
+  try {
+    const raw = localStorage.getItem(`marivamood_pet_days_${userId}`);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function setStoredDailyPetDays(userId, days) {
+  try {
+    localStorage.setItem(`marivamood_pet_days_${userId}`, JSON.stringify(days));
+  } catch {
+    // Ignorar
+  }
+}
+
+function incrementSlimeTaps() {
+  try {
+    const next = (Number(localStorage.getItem(TAPS_STORAGE_KEY)) || 0) + 1;
+    localStorage.setItem(TAPS_STORAGE_KEY, String(next));
+    return next;
+  } catch {
+    return 1;
   }
 }
 
 export default function App() {
-  const initial = useMemo(() => getInitialPreferences(), []);
-  const [paletteId, setPaletteId] = useState(initial.palette);
-  const [themeMode, setThemeMode] = useState(initial.theme);
-  const [mood, setMood] = useState('happy');
-  const [, setSlimeTaps] = useState(() => getSlimeTaps());
-  const [dailyPetDays, setDailyPetDays] = useState(() => getStoredDailyPetDays('default'));
-  const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
-  const [followCursor] = useState(() => getInitialFollowPref());
-  const [equippedAccessory, setEquippedAccessory] = useState(() =>
-    getStoredAccessory('default')
-  );
-  const [slimeMotion, setSlimeMotion] = useState(true);
-  const [purchasedAccessories, setPurchasedAccessories] = useState([]);
-  const [spentCoins, setSpentCoins] = useState(0);
-  const [deciderOpen, setDeciderOpen] = useState(false);
-
-  const [installModalOpen, setInstallModalOpen] = useState(false);
-  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
-  const moreMenuRef = useRef(null);
-
-  const [activeView, setActiveView] = useState('catalog');
-
   const [session, setSession] = useState(null);
-  const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
+  const [authReady, setAuthReady] = useState(false);
   const [isRecovery, setIsRecovery] = useState(false);
-  const [signingOut, setSigningOut] = useState(false);
-  const [manifestState, setManifestState] = useState({ status: 'idle', text: 'Sin comprobar' });
-
   const [profile, setProfile] = useState(null);
 
   const [rooms, setRooms] = useState([]);
+  const [activeRoomId, setActiveRoomId] = useState('');
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [roomsError, setRoomsError] = useState('');
-  const [activeRoomId, setActiveRoomId] = useState('');
 
   const [roomItems, setRoomItems] = useState([]);
   const [roomReviews, setRoomReviews] = useState([]);
   const [itemsLoading, setItemsLoading] = useState(false);
   const [itemsError, setItemsError] = useState('');
 
+  const [activeView, setActiveView] = useState('catalog');
+  const [mood, setMood] = useState('happy');
+  const [paletteId, setPaletteId] = useState(
+    () => localStorage.getItem('marivamood_palette') || PALETTES[0]?.id || 'matcha'
+  );
+  const [themeMode, setThemeMode] = useState(
+    () => localStorage.getItem('marivamood_theme_mode') || 'night'
+  );
+
+  const [equippedAccessory, setEquippedAccessory] = useState('none');
+  const [slimeMotion, setSlimeMotion] = useState(true);
+  const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => {
+    try {
+      return localStorage.getItem(CURSOR_PREF_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const [, setSlimeTaps] = useState(0);
+
+  const [purchasedAccessories, setPurchasedAccessories] = useState([]);
+  const [spentCoins, setSpentCoins] = useState(0);
+  const [dailyPetDays, setDailyPetDays] = useState([]);
+
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [deciderOpen, setDeciderOpen] = useState(false);
+  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0);
+  const [signingOut, setSigningOut] = useState(false);
+  const [manifestState, setManifestState] = useState({
+    status: 'idle',
+    text: 'Sin comprobar',
+  });
+
   const userId = session?.user?.id || '';
-  const activePalette = useMemo(() => getPaletteById(paletteId), [paletteId]);
+  const followCursor = Boolean(slimeCursorEnabled);
+
+  const activePalette = useMemo(
+    () => PALETTES.find((p) => p.id === paletteId) || PALETTES[0],
+    [paletteId]
+  );
+
   const activeRoom = useMemo(
     () => rooms.find((room) => room.id === activeRoomId) || null,
     [rooms, activeRoomId]
@@ -117,6 +179,12 @@ export default function App() {
 
   useEffect(() => {
     applyTheme(paletteId, themeMode);
+    try {
+      localStorage.setItem('marivamood_palette', paletteId);
+      localStorage.setItem('marivamood_theme_mode', themeMode);
+    } catch {
+      // Ignorar
+    }
   }, [paletteId, themeMode]);
 
   useEffect(() => {
@@ -136,29 +204,6 @@ export default function App() {
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
-
-  useEffect(() => {
-    if (!moreMenuOpen) return undefined;
-
-    function handleOutsideClick(e) {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
-        setMoreMenuOpen(false);
-      }
-    }
-
-    function handleKeyDown(e) {
-      if (e.key === 'Escape') {
-        setMoreMenuOpen(false);
-      }
-    }
-
-    document.addEventListener('pointerdown', handleOutsideClick);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handleOutsideClick);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [moreMenuOpen]);
 
   useEffect(() => {
     if (activeRoom) {
@@ -604,7 +649,7 @@ export default function App() {
   async function handleCheckManifest() {
     setManifestState({ status: 'loading', text: 'Comprobando…' });
     try {
-      const res = await fetch(`/api/manifest?color=${encodeURIComponent(paletteId)}`);
+      const res = await fetch('/manifest.webmanifest');
       if (!res.ok) throw new Error(`HTTP_${res.status}`);
       const data = await res.json();
       setManifestState({
@@ -615,7 +660,7 @@ export default function App() {
     } catch {
       setManifestState({
         status: 'local',
-        text: 'En local no corre /api; pruébalo en Vercel',
+        text: 'No se pudo leer manifest.webmanifest',
       });
     }
   }
@@ -693,7 +738,6 @@ export default function App() {
 
   return (
     <>
-      <SlimeCursor enabled={slimeCursorEnabled} />
       <CabinScene />
 
       {session && !isRecovery && (
@@ -713,6 +757,7 @@ export default function App() {
           roomItems={roomItems}
           activePalette={activePalette}
           onItemAdded={handleItemAdded}
+          onCatalogUpdated={() => setCatalogRefreshNonce((n) => n + 1)}
           onMoodChange={setMood}
         />
       )}
@@ -797,37 +842,10 @@ export default function App() {
                 activeView={activeView}
                 signingOut={signingOut}
                 onNavigate={setActiveView}
+                onOpenInstallModal={() => setInstallModalOpen(true)}
                 onSignOut={handleSignOut}
               />
             )}
-
-            <div className="topbar-more-wrap" ref={moreMenuRef}>
-              <button
-                type="button"
-                className="icon-pill-btn topbar-dots-btn"
-                aria-label="Más opciones"
-                aria-expanded={moreMenuOpen}
-                onClick={() => setMoreMenuOpen((prev) => !prev)}
-                title="Más opciones"
-              >
-                ⋮
-              </button>
-
-              {moreMenuOpen && (
-                <div className="topbar-more-dropdown">
-                  <button
-                    type="button"
-                    className="topbar-more-item"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      setInstallModalOpen(true);
-                    }}
-                  >
-                    Instalar app
-                  </button>
-                </div>
-              )}
-            </div>
           </div>
         </header>
 
@@ -875,6 +893,7 @@ export default function App() {
             roomItems={roomItems}
             pendingCount={pendingCount}
             isAdmin={profile?.role === 'admin'}
+            refreshNonce={catalogRefreshNonce}
             onItemAdded={handleItemAdded}
             onOpenDecider={() => setDeciderOpen(true)}
             onNavigate={setActiveView}

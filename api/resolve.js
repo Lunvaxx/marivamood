@@ -1,4 +1,5 @@
 import { requireUser, sendJson } from './_lib/auth.js';
+import { fetchPosterFallback } from './_lib/wikimedia.js';
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const WIKIPEDIA_ES_API = 'https://es.wikipedia.org/w/api.php';
@@ -178,6 +179,37 @@ async function supabaseServiceRest(path, { method = 'GET', body } = {}) {
   return json;
 }
 
+async function maybeAddToUserRoom(auth, body, catalogItem) {
+  if (!body.add_to_room || !body.room_id || !catalogItem) return null;
+
+  const { data: membership } = await auth.supabase
+    .from('room_members')
+    .select('role')
+    .eq('room_id', body.room_id)
+    .eq('user_id', auth.user.id)
+    .maybeSingle();
+
+  if (!membership) return null;
+
+  const { data: createdItem } = await auth.supabase
+    .from('room_items')
+    .insert({
+      room_id: body.room_id,
+      catalog_id: catalogItem.id,
+      added_by: auth.user.id,
+      category: catalogItem.category,
+      title: catalogItem.title,
+      year: catalogItem.year,
+      duration_minutes: catalogItem.duration_minutes,
+      synopsis: catalogItem.synopsis,
+      status: 'pending',
+    })
+    .select('*')
+    .single();
+
+  return createdItem || null;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED' });
@@ -188,6 +220,65 @@ export default async function handler(req, res) {
 
   const body = req.body || {};
 
+  // 1. Asegurar títulos sugeridos por la IA en el catálogo global (si ya está, no hace nada)
+  if (body.action === 'ensure_catalog') {
+    try {
+      const candidates = Array.isArray(body.items) ? body.items.slice(0, 6) : [];
+      const added = [];
+      let skipped = 0;
+
+      for (const raw of candidates) {
+        const title = cleanText(raw?.title, 200);
+        const category =
+          raw?.category === 'series' ? 'series' : raw?.category === 'movie' ? 'movie' : null;
+        if (!title || !category) continue;
+
+        const cleanTitle = title.replace(/[(),%*"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
+        const existingRows = await supabaseServiceRest(
+          `global_catalog?or=(title.ilike.${encodeURIComponent(cleanTitle)},original_title.ilike.${encodeURIComponent(cleanTitle)})&category=eq.${category}&select=id,title&limit=1`
+        );
+
+        if (Array.isArray(existingRows) && existingRows.length > 0) {
+          skipped += 1;
+          continue;
+        }
+
+        const coverUrl = await fetchPosterFallback(title, title, category);
+        const year = Number.isFinite(Number(raw?.year)) ? Number(raw.year) : null;
+        const synopsis = cleanText(raw?.synopsis, 1500);
+
+        const insertedRows = await supabaseServiceRest('global_catalog', {
+          method: 'POST',
+          body: {
+            source: 'ai_catalog',
+            external_id: `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            category,
+            title,
+            original_title: title,
+            year,
+            synopsis,
+            genres: [],
+            cover_type: coverUrl ? 'wikidata_commons' : null,
+            cover_url: coverUrl || null,
+            created_by: auth.user.id,
+          },
+        });
+
+        if (insertedRows?.[0]) {
+          added.push(insertedRows[0]);
+        }
+      }
+
+      return sendJson(res, 200, { added, skipped });
+    } catch (err) {
+      return sendJson(res, 500, {
+        error: 'ENSURE_CATALOG_FAILED',
+        detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
+      });
+    }
+  }
+
+  // 2. Editor de portada exclusivo para administrador
   if (body.action === 'set_cover') {
     try {
       const { data: prof, error: profErr } = await auth.supabase
@@ -272,13 +363,57 @@ export default async function handler(req, res) {
     }
   }
 
-  const source = body.source === 'wikipedia' ? 'wikipedia' : 'wikidata';
+  // 3. Guardado directo de resultados de TVMaze / iTunes
+  const source = cleanText(body.source, 40) || 'wikidata';
   let externalId = cleanText(body.external_id, 160);
   if (!externalId) {
     return sendJson(res, 400, { error: 'EXTERNAL_ID_REQUIRED' });
   }
 
   try {
+    if (source === 'tvmaze' || source === 'itunes') {
+      const category = body.category === 'series' ? 'series' : 'movie';
+      const title = cleanText(body.title, 200) || externalId;
+      const rawCover = cleanText(body.cover_url, 1500);
+      const coverUrl =
+        rawCover && isSafeHttpUrl(rawCover)
+          ? rawCover
+          : await fetchPosterFallback(title, title, category);
+
+      const existingRows = await supabaseServiceRest(
+        `global_catalog?source=eq.${encodeURIComponent(source)}&external_id=eq.${encodeURIComponent(externalId)}&select=*&limit=1`
+      );
+      let catalogItem = Array.isArray(existingRows) ? existingRows[0] : null;
+
+      if (!catalogItem) {
+        const insertedRows = await supabaseServiceRest('global_catalog', {
+          method: 'POST',
+          body: {
+            source,
+            external_id: externalId,
+            category,
+            title,
+            original_title: cleanText(body.original_title, 200) || title,
+            year: Number.isFinite(Number(body.year)) ? Number(body.year) : null,
+            duration_minutes: Number.isFinite(Number(body.duration_minutes))
+              ? Number(body.duration_minutes)
+              : null,
+            synopsis: cleanText(body.synopsis, 2000),
+            genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
+            cover_type: coverUrl ? 'wikidata_commons' : null,
+            cover_url: coverUrl || null,
+            wiki_url: isSafeHttpUrl(body.wiki_url) ? body.wiki_url : null,
+            created_by: auth.user.id,
+          },
+        });
+        catalogItem = insertedRows?.[0] || null;
+      }
+
+      const roomItem = await maybeAddToUserRoom(auth, body, catalogItem);
+      return sendJson(res, 200, { item: catalogItem, room_item: roomItem });
+    }
+
+    // 4. Resolución clásica Wikidata / Wikipedia
     if (source === 'wikipedia' || !/^Q\d+$/i.test(externalId)) {
       const resolvedQid = await resolveWikipediaTitleToQid(externalId);
       if (!resolvedQid) {
@@ -337,7 +472,8 @@ export default async function handler(req, res) {
     const coverUrl =
       wikiSummary?.thumbnail ||
       wikiSummary?.original_image ||
-      (wdImage ? commonsImageUrl(wdImage, 700) : null);
+      (wdImage ? commonsImageUrl(wdImage, 700) : null) ||
+      (await fetchPosterFallback(title, originalTitle, category));
 
     const synopsis =
       wikiSummary?.extract ||
@@ -399,35 +535,7 @@ export default async function handler(req, res) {
       catalogItem = insertedRows?.[0] || null;
     }
 
-    let roomItem = null;
-    if (body.add_to_room && body.room_id && catalogItem) {
-      const { data: membership } = await auth.supabase
-        .from('room_members')
-        .select('role')
-        .eq('room_id', body.room_id)
-        .eq('user_id', auth.user.id)
-        .maybeSingle();
-
-      if (membership) {
-        const { data: createdItem } = await auth.supabase
-          .from('room_items')
-          .insert({
-            room_id: body.room_id,
-            catalog_id: catalogItem.id,
-            added_by: auth.user.id,
-            category: catalogItem.category,
-            title: catalogItem.title,
-            year: catalogItem.year,
-            duration_minutes: catalogItem.duration_minutes,
-            synopsis: catalogItem.synopsis,
-            status: 'pending',
-          })
-          .select('*')
-          .single();
-        roomItem = createdItem || null;
-      }
-    }
-
+    const roomItem = await maybeAddToUserRoom(auth, body, catalogItem);
     return sendJson(res, 200, { item: catalogItem, room_item: roomItem });
   } catch (err) {
     return sendJson(res, 500, {
