@@ -7,7 +7,7 @@ import CabinScene from './components/CabinScene.jsx';
 import RoamingSlime from './components/RoamingSlime.jsx';
 import AiSlimeDock from './components/AiSlimeDock.jsx';
 import QuickDeciderModal from './components/QuickDeciderModal.jsx';
-import InstallAppModal from './components/InstallAppModal.jsx';
+import InstallAppModal, { applyCustomAppIcon } from './components/InstallAppModal.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CatalogView from './components/CatalogView.jsx';
@@ -50,7 +50,7 @@ function setStoredAccessory(scopeId, value) {
   try {
     localStorage.setItem(`marivamood_acc_${scopeId}`, value || 'none');
   } catch {
-    // Ignorar si no hay almacenamiento
+    // Ignorar
   }
 }
 
@@ -176,6 +176,10 @@ export default function App() {
     () => rooms.find((room) => room.id === activeRoomId) || null,
     [rooms, activeRoomId]
   );
+
+  useEffect(() => {
+    applyCustomAppIcon();
+  }, []);
 
   useEffect(() => {
     applyTheme(paletteId, themeMode);
@@ -1018,7 +1022,6 @@ export default function App() {
               setProfile((prev) => ({ ...(prev || {}), is_pro: nextPro }))
             }
             onRoomsChanged={() => loadRooms(activeRoomId)}
-            onBackToCabin={() => setActiveView('catalog')}
           />
         ) : (
           <SettingsView
@@ -1034,7 +1037,6 @@ export default function App() {
             onToggleSlimeCursor={handleToggleSlimeCursor}
             onCheckManifest={handleCheckManifest}
             onProfileUpdated={(updated) => setProfile(updated)}
-            onBackToCabin={() => setActiveView('catalog')}
           />
         )}
       </main>
