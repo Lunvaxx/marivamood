@@ -5,7 +5,7 @@ import { getSafeHref } from '../lib/categories.js';
 import { supabase } from '../lib/supabase.js';
 
 const POSTER_CACHE_KEY = 'marivamood_poster_cache_v3';
-const ITEMS_PER_PAGE = 12;
+const ITEMS_PER_PAGE = 60;
 
 const FEATURED_STARTERS = [
   {
@@ -163,6 +163,474 @@ const FEATURED_STARTERS = [
     synopsis:
       'Huérfana y prodigio del ajedrez, Beth Harmon lucha contra las adicciones en su búsqueda por convertirse en la mejor jugadora del mundo en plena Guerra Fría.',
     accent: 'linear-gradient(135deg, #2b2d42 0%, #5c5470 55%, #352f44 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q23572',
+    category: 'series',
+    title: 'Juego de tronos',
+    original_title: 'Game of Thrones',
+    year: 2011,
+    seasons: 8,
+    genres: ['Fantasía', 'Drama', 'Aventura'],
+    synopsis:
+      'Varias casas nobles luchan por el control del Trono de Hierro de los Siete Reinos mientras una antigua amenaza resurge más allá del Muro.',
+    accent: 'linear-gradient(135deg, #1b2028 0%, #3a4759 55%, #23272e 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q163872',
+    category: 'movie',
+    title: 'El caballero oscuro',
+    original_title: 'The Dark Knight',
+    year: 2008,
+    duration_minutes: 152,
+    genres: ['Acción', 'Crimen', 'Drama'],
+    synopsis:
+      'Batman, el teniente Gordon y el fiscal Harvey Dent se enfrentan al Joker, una mente criminal que sumerge Gotham en el caos.',
+    accent: 'linear-gradient(135deg, #0d1321 0%, #1d2d44 55%, #3e5c76 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q536250',
+    category: 'series',
+    title: 'Ataque a los titanes',
+    original_title: 'Attack on Titan',
+    year: 2013,
+    seasons: 4,
+    genres: ['Animación', 'Acción', 'Fantasía'],
+    synopsis:
+      'Tras la destrucción de su ciudad por gigantes devoradores de humanos, Eren Jaeger jura erradicar a los titanes junto al Cuerpo de Exploración.',
+    accent: 'linear-gradient(135deg, #3b1c1c 0%, #6b2d2d 55%, #2b2623 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q109116',
+    category: 'movie',
+    title: 'El señor de los anillos: La comunidad del anillo',
+    original_title: 'The Lord of the Rings: The Fellowship of the Ring',
+    year: 2001,
+    duration_minutes: 178,
+    genres: ['Fantasía', 'Aventura'],
+    synopsis:
+      'Un joven hobbit recibe el Anillo Único y emprende junto a ocho compañeros un peligroso viaje hacia el Monte del Destino para destruirlo.',
+    accent: 'linear-gradient(135deg, #1b3022 0%, #3d5a45 55%, #6b5b3e 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q117396',
+    category: 'series',
+    title: 'Death Note',
+    original_title: 'Death Note',
+    year: 2006,
+    seasons: 1,
+    genres: ['Animación', 'Suspense', 'Misterio'],
+    synopsis:
+      'Un estudiante brillante encuentra un cuaderno sobrenatural capaz de matar a cualquier persona cuyo nombre se escriba en él, desatando un duelo mental con el detective L.',
+    accent: 'linear-gradient(135deg, #141418 0%, #2f2f3a 55%, #4a1c1c 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q25186',
+    category: 'movie',
+    title: 'Matrix',
+    original_title: 'The Matrix',
+    year: 1999,
+    duration_minutes: 136,
+    genres: ['Ciencia ficción', 'Acción'],
+    synopsis:
+      'Un programador descubre que la realidad que percibe es una simulación creada por máquinas y se une a la rebelión liderada por Morfeo.',
+    accent: 'linear-gradient(135deg, #0b2418 0%, #164a32 55%, #0e1a14 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q30184998',
+    category: 'series',
+    title: 'La casa de papel',
+    original_title: 'Money Heist',
+    year: 2017,
+    seasons: 5,
+    genres: ['Crimen', 'Suspense', 'Drama'],
+    synopsis:
+      'Un enigmático hombre conocido como El Profesor recluta a ocho especialistas para ejecutar el mayor atraco de la historia en la Fábrica Nacional de Moneda y Timbre.',
+    accent: 'linear-gradient(135deg, #4a0d14 0%, #8c1c28 55%, #1f1f24 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q25043',
+    category: 'movie',
+    title: 'El club de la lucha',
+    original_title: 'Fight Club',
+    year: 1999,
+    duration_minutes: 139,
+    genres: ['Drama', 'Suspense'],
+    synopsis:
+      'Un oficinista insomne y un carismático vendedor de jabón fundan un club clandestino de pelea que evoluciona hacia algo mucho mayor.',
+    accent: 'linear-gradient(135deg, #2e1526 0%, #5c2849 55%, #1c1b22 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q18391',
+    category: 'series',
+    title: 'The Office',
+    original_title: 'The Office',
+    year: 2005,
+    seasons: 9,
+    genres: ['Comedia'],
+    synopsis:
+      'Un equipo de documentalistas sigue el día a día de los peculiares empleados de la sucursal de Scranton de la papelera Dunder Mifflin.',
+    accent: 'linear-gradient(135deg, #1d2d44 0%, #3d5a80 55%, #293241 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q2831',
+    category: 'movie',
+    title: 'Pulp Fiction',
+    original_title: 'Pulp Fiction',
+    year: 1994,
+    duration_minutes: 154,
+    genres: ['Crimen', 'Drama'],
+    synopsis:
+      'Las vidas de dos sicarios, un boxeador, la esposa de un gánster y dos atracadores se entrelazan en cuatro historias de violencia y redención en Los Ángeles.',
+    accent: 'linear-gradient(135deg, #3d2217 0%, #7a4229 55%, #261812 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q192837',
+    category: 'series',
+    title: 'Sherlock',
+    original_title: 'Sherlock',
+    year: 2010,
+    seasons: 4,
+    genres: ['Misterio', 'Crimen', 'Drama'],
+    synopsis:
+      'Una adaptación contemporánea en la que Sherlock Holmes y el doctor John Watson resuelven complejos crímenes en el Londres del siglo XXI.',
+    accent: 'linear-gradient(135deg, #152238 0%, #2b4570 55%, #1c2536 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q18154821',
+    category: 'movie',
+    title: 'Your Name',
+    original_title: 'Your Name',
+    year: 2016,
+    duration_minutes: 106,
+    genres: ['Animación', 'Romance', 'Fantasía'],
+    synopsis:
+      'Dos adolescentes que no se conocen descubren que intercambian sus cuerpos de forma intermitente y comienzan a comunicarse dejando notas.',
+    accent: 'linear-gradient(135deg, #1d2659 0%, #48468c 55%, #7a3e65 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q181677',
+    category: 'series',
+    title: 'Peaky Blinders',
+    original_title: 'Peaky Blinders',
+    year: 2013,
+    seasons: 6,
+    genres: ['Crimen', 'Drama'],
+    synopsis:
+      'En el Birmingham de posguerra, la ambiciosa banda liderada por Tommy Shelby expande su imperio criminal frente a rivales y autoridades.',
+    accent: 'linear-gradient(135deg, #1f2226 0%, #3c434a 55%, #292522 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q603728',
+    category: 'movie',
+    title: 'El lobo de Wall Street',
+    original_title: 'The Wolf of Wall Street',
+    year: 2013,
+    duration_minutes: 180,
+    genres: ['Biografía', 'Comedia', 'Crimen'],
+    synopsis:
+      'Basada en la historia real de Jordan Belfort, desde su fulgurante ascenso como corredor de bolsa en Nueva York hasta su caída por fraude.',
+    accent: 'linear-gradient(135deg, #1c2b3a 0%, #385878 55%, #1c232b 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q1145764',
+    category: 'series',
+    title: 'Rick y Morty',
+    original_title: 'Rick and Morty',
+    year: 2013,
+    seasons: 7,
+    genres: ['Animación', 'Ciencia ficción', 'Comedia'],
+    synopsis:
+      'Un científico genio y excéntrico arrastra a su nieto Morty a peligrosas aventuras interdimensionales por todo el multiverso.',
+    accent: 'linear-gradient(135deg, #123638 0%, #246a6e 55%, #2c4a2e 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q192724',
+    category: 'movie',
+    title: 'Gladiator',
+    original_title: 'Gladiator',
+    year: 2000,
+    duration_minutes: 155,
+    genres: ['Acción', 'Drama', 'Aventura'],
+    synopsis:
+      'Traicionado por el corrupto hijo del emperador, un general romano es reducido a la esclavitud y lucha como gladiador en el Coliseo para vengar a su familia.',
+    accent: 'linear-gradient(135deg, #3b2d1f 0%, #73573b 55%, #2b231c 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q56479087',
+    category: 'series',
+    title: 'The Boys',
+    original_title: 'The Boys',
+    year: 2019,
+    seasons: 4,
+    genres: ['Acción', 'Ciencia ficción', 'Comedia negra'],
+    synopsis:
+      'Un grupo de vigilantes se propone desenmascarar y frenar a los superhéroes corruptos que abusan de sus poderes bajo el amparo de una megacorporación.',
+    accent: 'linear-gradient(135deg, #1c2236 0%, #38446b 55%, #5c1d24 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q134773',
+    category: 'movie',
+    title: 'Forrest Gump',
+    original_title: 'Forrest Gump',
+    year: 1994,
+    duration_minutes: 142,
+    genres: ['Drama', 'Romance'],
+    synopsis:
+      'A través de varias décadas, un hombre bondadoso de Alabama presencia y participa sin proponérselo en algunos de los momentos clave del siglo XX.',
+    accent: 'linear-gradient(135deg, #1f3340 0%, #3e6680 55%, #4a5d4e 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q54860489',
+    category: 'series',
+    title: 'Euphoria',
+    original_title: 'Euphoria',
+    year: 2019,
+    seasons: 2,
+    genres: ['Drama'],
+    synopsis:
+      'Un grupo de estudiantes de secundaria navega entre el amor, la amistad, las adicciones y la identidad en la era de las redes sociales.',
+    accent: 'linear-gradient(135deg, #2d1447 0%, #61268c 55%, #1d2a59 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q172241',
+    category: 'movie',
+    title: 'El padrino',
+    original_title: 'The Godfather',
+    year: 1972,
+    duration_minutes: 175,
+    genres: ['Crimen', 'Drama'],
+    synopsis:
+      'El envejecido patriarca de una dinastía criminal de Nueva York transfiere el control de su imperio clandestino a su reacio hijo menor.',
+    accent: 'linear-gradient(135deg, #261b17 0%, #4d362e 55%, #1c1715 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q18215129',
+    category: 'series',
+    title: 'Better Call Saul',
+    original_title: 'Better Call Saul',
+    year: 2015,
+    seasons: 6,
+    genres: ['Crimen', 'Drama'],
+    synopsis:
+      'La transformación gradual del abogado Jimmy McGill en el astuto y moralmente flexible Saul Goodman antes de conocer a Walter White.',
+    accent: 'linear-gradient(135deg, #3b2618 0%, #754b2f 55%, #2b241f 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q103474',
+    category: 'movie',
+    title: 'El silencio de los corderos',
+    original_title: 'The Silence of the Lambs',
+    year: 1991,
+    duration_minutes: 118,
+    genres: ['Suspense', 'Terror', 'Crimen'],
+    synopsis:
+      'Una joven cadete del FBI recurre a la ayuda del brillante y manipulador psiquiatra caníbal Hannibal Lecter para atrapar a otro asesino en serie.',
+    accent: 'linear-gradient(135deg, #1a2421 0%, #344741 55%, #211d1d 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q21935724',
+    category: 'series',
+    title: 'Black Mirror',
+    original_title: 'Black Mirror',
+    year: 2011,
+    seasons: 6,
+    genres: ['Ciencia ficción', 'Suspense', 'Drama'],
+    synopsis:
+      'Antología de relatos independientes que exploran el lado oscuro e inquietante de la tecnología moderna y su impacto en la sociedad.',
+    accent: 'linear-gradient(135deg, #12171f 0%, #263142 55%, #1a2930 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q2875',
+    category: 'movie',
+    title: 'Titanic',
+    original_title: 'Titanic',
+    year: 1997,
+    duration_minutes: 194,
+    genres: ['Romance', 'Drama'],
+    synopsis:
+      'Una joven aristócrata y un artista sin recursos se enamoran a bordo del lujoso transatlántico RMS Titanic durante su viaje inaugural.',
+    accent: 'linear-gradient(135deg, #12263a 0%, #244c73 55%, #192d3b 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q108672902',
+    category: 'series',
+    title: 'Miércoles',
+    original_title: 'Wednesday',
+    year: 2022,
+    seasons: 1,
+    genres: ['Comedia', 'Fantasía', 'Misterio'],
+    synopsis:
+      'Mientras estudia en la Academia Nunca Más, Miércoles Addams intenta dominar su habilidad psíquica e investigar una serie de asesinatos locales.',
+    accent: 'linear-gradient(135deg, #1d1829 0%, #3a3052 55%, #17161c 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q83495',
+    category: 'movie',
+    title: 'Avatar',
+    original_title: 'Avatar',
+    year: 2009,
+    duration_minutes: 162,
+    genres: ['Ciencia ficción', 'Aventura', 'Acción'],
+    synopsis:
+      'Un exmarine parapléjico enviado a la luna Pandora se debate entre cumplir sus órdenes o proteger el mundo alienígena que siente como su hogar.',
+    accent: 'linear-gradient(135deg, #0f2c3d 0%, #1e587a 55%, #1d4a46 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q79784',
+    category: 'series',
+    title: 'Friends',
+    original_title: 'Friends',
+    year: 1994,
+    seasons: 10,
+    genres: ['Comedia', 'Romance'],
+    synopsis:
+      'Seis amigos veinteañeros comparten risas, desamores y peripecias profesionales mientras viven en Manhattan.',
+    accent: 'linear-gradient(135deg, #2b1e3d 0%, #563c7a 55%, #3b2d4a 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q184843',
+    category: 'movie',
+    title: 'El castillo ambulante',
+    original_title: "Howl's Moving Castle",
+    year: 2004,
+    duration_minutes: 119,
+    genres: ['Animación', 'Fantasía', 'Aventura'],
+    synopsis:
+      'Transformada en anciana por la maldición de una bruja, una joven sombrerera busca refugio en el castillo mágico del misterioso mago Howl.',
+    accent: 'linear-gradient(135deg, #233342 0%, #466685 55%, #5c4b3b 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q48774746',
+    category: 'series',
+    title: 'Guardianes de la noche (Demon Slayer)',
+    original_title: 'Demon Slayer: Kimetsu no Yaiba',
+    year: 2019,
+    seasons: 4,
+    genres: ['Animación', 'Acción', 'Fantasía'],
+    synopsis:
+      'Tras el ataque de un demonio a su familia, Tanjiro Kamado se convierte en cazador de demonios para devolver la humanidad a su hermana Nezuko.',
+    accent: 'linear-gradient(135deg, #16332b 0%, #2c6656 55%, #4a2328 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q154958',
+    category: 'movie',
+    title: 'El show de Truman',
+    original_title: 'The Truman Show',
+    year: 1998,
+    duration_minutes: 103,
+    genres: ['Comedia', 'Drama', 'Ciencia ficción'],
+    synopsis:
+      'Un hombre descubre poco a poco que toda su vida ha sido un gigantesco programa de telerrealidad transmitido en directo las 24 horas.',
+    accent: 'linear-gradient(135deg, #1b364a 0%, #366c94 55%, #2b4a5e 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q89281794',
+    category: 'series',
+    title: 'Jujutsu Kaisen',
+    original_title: 'Jujutsu Kaisen',
+    year: 2020,
+    seasons: 2,
+    genres: ['Animación', 'Acción', 'Fantasía'],
+    synopsis:
+      'Yuji Itadori ingiere un talismán maldito para salvar a sus amigos y entra en una escuela de hechicería para combatir maldiciones.',
+    accent: 'linear-gradient(135deg, #181d36 0%, #303a6b 55%, #4a1c2e 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q103360',
+    category: 'movie',
+    title: 'Cadena perpetua',
+    original_title: 'The Shawshank Redemption',
+    year: 1994,
+    duration_minutes: 142,
+    genres: ['Drama'],
+    synopsis:
+      'Condenado injustamente a cadena perpetua, un banquero forja una profunda amistad en prisión mientras mantiene viva la esperanza de libertad.',
+    accent: 'linear-gradient(135deg, #1d262e 0%, #3a4c5c 55%, #293036 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q4354534',
+    category: 'series',
+    title: 'Chernobyl',
+    original_title: 'Chernobyl',
+    year: 2019,
+    seasons: 1,
+    genres: ['Drama', 'Historia'],
+    synopsis:
+      'Crónica de los sacrificios y las decisiones políticas y científicas tras el desastre nuclear ocurrido en abril de 1986 en la Unión Soviética.',
+    accent: 'linear-gradient(135deg, #1e2421 0%, #3c4742 55%, #4a4735 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q191532',
+    category: 'movie',
+    title: 'Shutter Island',
+    original_title: 'Shutter Island',
+    year: 2010,
+    duration_minutes: 138,
+    genres: ['Suspense', 'Misterio', 'Drama'],
+    synopsis:
+      'En 1954, dos agentes federales viajan a un hospital psiquiátrico aislado en una isla para investigar la inexplicable desaparición de una paciente.',
+    accent: 'linear-gradient(135deg, #142229 0%, #284452 55%, #1c282e 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q60531591',
+    category: 'series',
+    title: 'El juego del calamar',
+    original_title: 'Squid Game',
+    year: 2021,
+    seasons: 2,
+    genres: ['Suspense', 'Drama', 'Acción'],
+    synopsis:
+      'Cientos de personas con graves problemas económicos aceptan competir en juegos infantiles con consecuencias mortales por un premio multimillonario.',
+    accent: 'linear-gradient(135deg, #14332d 0%, #28665a 55%, #6b1d3a 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q221109',
+    category: 'movie',
+    title: 'Whiplash',
+    original_title: 'Whiplash',
+    year: 2014,
+    duration_minutes: 106,
+    genres: ['Drama', 'Música'],
+    synopsis:
+      'Un joven y ambicioso baterista de jazz se somete a los métodos extremos y implacables de un exigente director de conservatorio.',
+    accent: 'linear-gradient(135deg, #2b1f14 0%, #573e28 55%, #1f1a17 100%)',
   },
 ];
 
@@ -358,7 +826,7 @@ export default function CatalogView({
     let cancelled = false;
 
     async function hydrateMissingPosters() {
-      for (const item of missing) {
+      for (const item of missing.slice(0, 12)) {
         if (cancelled) break;
         const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
         attemptedPosterKeys.current.add(pKey);
@@ -496,6 +964,10 @@ export default function CatalogView({
     setPosterError('');
 
     try {
+      const { data: userData } = await supabase.auth.getUser();
+      const uid = userData?.user?.id;
+      if (!uid) throw new Error('Sesión no válida para subir imágenes.');
+
       const ext =
         (file.name.split('.').pop() || 'jpg')
           .toLowerCase()
@@ -504,7 +976,7 @@ export default function CatalogView({
         normalizeTitleKey(posterEditorItem.title)
           .replace(/[^a-z0-9]+/g, '-')
           .slice(0, 32) || 'poster';
-      const filePath = `catalog-posters/${slug}-${Date.now()}.${ext}`;
+      const filePath = `${uid}/catalog-posters/${slug}-${Date.now()}.${ext}`;
 
       const { error: uploadErr } = await supabase.storage
         .from('avatars')

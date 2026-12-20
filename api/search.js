@@ -56,7 +56,7 @@ export default async function handler(req, res) {
         )
         .in('category', category ? [category] : ['movie', 'series'])
         .order('created_at', { ascending: false })
-        .limit(80);
+        .limit(1000);
 
       const { data, error } = await query;
       if (error) throw error;
