@@ -9,9 +9,35 @@ export default async function handler(req, res) {
   const auth = await requireUser(req, res);
   if (!auth) return;
 
-  const q = sanitizeText(String(req.query.q || ''), 100);
+  const browse = req.query.browse === '1' || req.query.browse === 'true';
   const rawCategory = String(req.query.category || '').trim();
   const category = ALL_CATEGORIES.has(rawCategory) ? rawCategory : null;
+
+  if (browse) {
+    try {
+      let query = auth.supabase
+        .from('global_catalog')
+        .select(
+          'id, source, external_id, category, title, original_title, year, duration_minutes, seasons, episodes, synopsis, genres, tags, cover_type, cover_url, cover_author, cover_license, wiki_url, metadata, created_at'
+        )
+        .in('category', category ? [category] : ['movie', 'series'])
+        .order('created_at', { ascending: false })
+        .limit(80);
+
+      const { data, error } = await query;
+      if (error) throw error;
+
+      return res.status(200).json({
+        ok: true,
+        items: data || [],
+      });
+    } catch (err) {
+      console.error('Error listando catálogo en /api/search:', err);
+      return res.status(500).json({ ok: false, error: 'CATALOG_BROWSE_FAILED' });
+    }
+  }
+
+  const q = sanitizeText(String(req.query.q || ''), 100);
   const forceRemote = req.query.remote === '1' || req.query.remote === 'true';
 
   if (q.length < 2) {
@@ -19,7 +45,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    // 1. Búsqueda rápida en tu propia base de datos
     const cleanPattern = q.replace(/[(),%*"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
     let localResults = [];
 
@@ -30,7 +55,7 @@ export default async function handler(req, res) {
           'id, source, external_id, category, title, original_title, year, duration_minutes, seasons, episodes, synopsis, genres, tags, cover_type, cover_url, cover_author, cover_license, wiki_url, metadata'
         )
         .or(`title.ilike.%${cleanPattern}%,original_title.ilike.%${cleanPattern}%`)
-        .limit(12);
+        .limit(16);
 
       if (category) query = query.eq('category', category);
 
@@ -39,7 +64,6 @@ export default async function handler(req, res) {
       localResults = data || [];
     }
 
-    // 2. Solo consultamos fuentes abiertas si faltan resultados o se pulsó buscar
     let remoteResults = [];
     let remoteLimited = false;
 

@@ -1,0 +1,753 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../lib/api.js';
+import { getSafeHref } from '../lib/categories.js';
+
+const FEATURED_STARTERS = [
+  {
+    source: 'wikidata',
+    external_id: 'Q106589659',
+    category: 'series',
+    title: 'Arcane',
+    year: 2021,
+    seasons: 2,
+    genres: ['Animación', 'Ciencia ficción', 'Acción'],
+    synopsis:
+      'En medio de la tensión entre la utópica Piltover y la oprimida Zaun, dos hermanas luchan en bandos opuestos de una guerra entre tecnologías mágicas y convicciones.',
+    accent: 'linear-gradient(135deg, #2a1b4e 0%, #5b2c82 55%, #1d3557 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q13417189',
+    category: 'movie',
+    title: 'Interstellar',
+    year: 2014,
+    duration_minutes: 169,
+    genres: ['Ciencia ficción', 'Drama', 'Aventura'],
+    synopsis:
+      'Un grupo de exploradores viaja a través de un agujero de gusano en el espacio en un intento por asegurar la supervivencia de la humanidad.',
+    accent: 'linear-gradient(135deg, #0f172a 0%, #1e3a5f 55%, #3b5249 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q1079',
+    category: 'series',
+    title: 'Breaking Bad',
+    year: 2008,
+    seasons: 5,
+    genres: ['Drama', 'Suspense', 'Crimen'],
+    synopsis:
+      'Un profesor de química de instituto diagnosticado con cáncer de pulmón inoperable recurre a fabricar y vender metanfetamina para asegurar el futuro de su familia.',
+    accent: 'linear-gradient(135deg, #163020 0%, #2c5e3b 55%, #6b705c 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q155653',
+    category: 'movie',
+    title: 'El viaje de Chihiro',
+    year: 2001,
+    duration_minutes: 125,
+    genres: ['Animación', 'Fantasía', 'Aventura'],
+    synopsis:
+      'Durante el traslado a su nuevo hogar, una niña de diez años entra en un mundo gobernado por dioses, brujas y espíritus donde los humanos se transforman en bestias.',
+    accent: 'linear-gradient(135deg, #3d2645 0%, #832161 55%, #2b4162 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q19798734',
+    category: 'series',
+    title: 'Stranger Things',
+    year: 2016,
+    seasons: 4,
+    genres: ['Ciencia ficción', 'Terror', 'Misterio'],
+    synopsis:
+      'Cuando un niño desaparece en un pequeño pueblo en los años 80, sus amigos, su familia y la policía descubren experimentos secretos y fuerzas sobrenaturales.',
+    accent: 'linear-gradient(135deg, #3b0d11 0%, #781d26 55%, #1b1f3b 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q25188',
+    category: 'movie',
+    title: 'Origen (Inception)',
+    year: 2010,
+    duration_minutes: 148,
+    genres: ['Ciencia ficción', 'Acción', 'Suspense'],
+    synopsis:
+      'A un ladrón que roba secretos corporativos a través de la tecnología de compartir sueños se le encomienda la tarea inversa de implantar una idea en la mente de un director.',
+    accent: 'linear-gradient(135deg, #1b263b 0%, #415a77 55%, #2b2d42 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q104850608',
+    category: 'series',
+    title: 'The Last of Us',
+    year: 2023,
+    seasons: 2,
+    genres: ['Drama', 'Ciencia ficción', 'Aventura'],
+    synopsis:
+      'Veinte años después de que la civilización moderna haya sido destruida, un superviviente endurecido es contratado para sacar a una joven de una zona de cuarentena.',
+    accent: 'linear-gradient(135deg, #283618 0%, #4a5d23 55%, #3d342b 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q61448040',
+    category: 'movie',
+    title: 'Parásitos',
+    year: 2019,
+    duration_minutes: 132,
+    genres: ['Suspense', 'Drama', 'Comedia negra'],
+    synopsis:
+      'La codicia y la discriminación de clases amenazan la recién formada relación simbiótica entre la adinerada familia Park y el empobrecido clan Kim.',
+    accent: 'linear-gradient(135deg, #1f2421 0%, #216869 55%, #49a078 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q28443741',
+    category: 'series',
+    title: 'Dark',
+    year: 2017,
+    seasons: 3,
+    genres: ['Ciencia ficción', 'Misterio', 'Suspense'],
+    synopsis:
+      'La desaparición de dos niños en un pueblo alemán saca a la luz la doble vida y las relaciones fracturadas entre cuatro familias a través de distintas generaciones.',
+    accent: 'linear-gradient(135deg, #181c24 0%, #2f3e46 55%, #52796f 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q20856803',
+    category: 'movie',
+    title: 'La La Land',
+    year: 2016,
+    duration_minutes: 128,
+    genres: ['Romance', 'Musical', 'Drama'],
+    synopsis:
+      'Mientras persiguen sus sueños en Los Ángeles, un pianista de jazz y una aspirante a actriz se enamoran mientras intentan reconciliar sus aspiraciones profesionales.',
+    accent: 'linear-gradient(135deg, #240046 0%, #5a189a 55%, #3c096c 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q76448600',
+    category: 'movie',
+    title: 'Spider-Man: Cruzando el Multiverso',
+    year: 2023,
+    duration_minutes: 140,
+    genres: ['Animación', 'Acción', 'Aventura'],
+    synopsis:
+      'Miles Morales se embarca en una aventura épica a través del multiverso junto a Gwen Stacy y un nuevo equipo de Spider-Personas para proteger su existencia.',
+    accent: 'linear-gradient(135deg, #4a0e2e 0%, #9b2242 55%, #1d3557 100%)',
+  },
+  {
+    source: 'wikidata',
+    external_id: 'Q85795211',
+    category: 'series',
+    title: 'Gambito de dama',
+    year: 2020,
+    seasons: 1,
+    genres: ['Drama'],
+    synopsis:
+      'Huérfana y prodigio del ajedrez, Beth Harmon lucha contra las adicciones en su búsqueda por convertirse en la mejor jugadora del mundo en plena Guerra Fría.',
+    accent: 'linear-gradient(135deg, #2b2d42 0%, #5c5470 55%, #352f44 100%)',
+  },
+];
+
+const FALLBACK_GRADIENTS = [
+  'linear-gradient(135deg, #1b3a2f 0%, #2d6a4f 100%)',
+  'linear-gradient(135deg, #232946 0%, #3e4c7a 100%)',
+  'linear-gradient(135deg, #3a1f3d 0%, #6b356e 100%)',
+  'linear-gradient(135deg, #1d3557 0%, #457b9d 100%)',
+  'linear-gradient(135deg, #3d2c2e 0%, #6e474b 100%)',
+];
+
+function getCardGradient(title, idx = 0) {
+  const code = String(title || '').charCodeAt(0) || idx;
+  return FALLBACK_GRADIENTS[(code + idx) % FALLBACK_GRADIENTS.length];
+}
+
+function normalizeTitleKey(title) {
+  return String(title || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+export default function CatalogView({
+  activeRoom,
+  roomItems = [],
+  pendingCount = 0,
+  onItemAdded,
+  onOpenDecider,
+  onNavigate,
+  onMoodChange,
+}) {
+  const [catalogItems, setCatalogItems] = useState([]);
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [filterType, setFilterType] = useState('all'); // 'all' | 'movie' | 'series' | 'in_room'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchingRemote, setSearchingRemote] = useState(false);
+  const [remoteSearchResults, setRemoteSearchResults] = useState([]);
+  const [searchInfo, setSearchInfo] = useState('');
+  const [busyKey, setBusyKey] = useState('');
+  const [feedback, setFeedback] = useState(null);
+  const [selectedDetail, setSelectedDetail] = useState(null);
+
+  const loadGlobalCatalog = useCallback(async () => {
+    setLoadingCatalog(true);
+    try {
+      const data = await apiFetch('/api/search?browse=1');
+      if (Array.isArray(data?.items)) {
+        setCatalogItems(data.items);
+      }
+    } catch {
+      // Si falla la red, mostramos igualmente el catálogo base
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadGlobalCatalog();
+  }, [loadGlobalCatalog]);
+
+  const roomItemByCatalogId = useMemo(() => {
+    const map = new Map();
+    for (const item of roomItems) {
+      if (item.catalog_id) map.set(item.catalog_id, item);
+      map.set(`title:${normalizeTitleKey(item.title)}`, item);
+    }
+    return map;
+  }, [roomItems]);
+
+  const combinedCatalog = useMemo(() => {
+    const seenExternal = new Set();
+    const seenTitles = new Set();
+    const merged = [];
+
+    for (const item of catalogItems) {
+      if (item.external_id) seenExternal.add(`${item.source}:${item.external_id}`);
+      seenTitles.add(normalizeTitleKey(item.title));
+      merged.push({ ...item, isSavedInCatalog: true });
+    }
+
+    for (const starter of FEATURED_STARTERS) {
+      const extKey = `${starter.source}:${starter.external_id}`;
+      const titleKey = normalizeTitleKey(starter.title);
+      if (seenExternal.has(extKey) || seenTitles.has(titleKey)) continue;
+      merged.push({ ...starter, isSavedInCatalog: false });
+    }
+
+    return merged;
+  }, [catalogItems]);
+
+  const visibleCatalog = useMemo(() => {
+    const q = normalizeTitleKey(searchQuery);
+    return combinedCatalog.filter((item) => {
+      if (filterType === 'movie' && item.category !== 'movie') return false;
+      if (filterType === 'series' && item.category !== 'series') return false;
+
+      const inRoom =
+        (item.id && roomItemByCatalogId.has(item.id)) ||
+        roomItemByCatalogId.has(`title:${normalizeTitleKey(item.title)}`);
+      if (filterType === 'in_room' && !inRoom) return false;
+
+      if (!q) return true;
+      const inTitle = normalizeTitleKey(item.title).includes(q);
+      const inOrig = normalizeTitleKey(item.original_title || '').includes(q);
+      const inGenres = Array.isArray(item.genres)
+        ? item.genres.some((g) => normalizeTitleKey(g).includes(q))
+        : false;
+      return inTitle || inOrig || inGenres;
+    });
+  }, [combinedCatalog, filterType, searchQuery, roomItemByCatalogId]);
+
+  async function handleSearchSubmit(event) {
+    event.preventDefault();
+    const clean = searchQuery.trim();
+    if (clean.length < 2) {
+      setRemoteSearchResults([]);
+      setSearchInfo('');
+      return;
+    }
+
+    setSearchingRemote(true);
+    setSearchInfo('');
+    setFeedback(null);
+
+    try {
+      const params = new URLSearchParams({ q: clean, remote: '1' });
+      if (filterType === 'movie' || filterType === 'series') {
+        params.set('category', filterType);
+      }
+
+      const data = await apiFetch(`/api/search?${params.toString()}`);
+      const local = Array.isArray(data?.local) ? data.local : [];
+      const remote = Array.isArray(data?.remote) ? data.remote : [];
+
+      if (local.length > 0) {
+        setCatalogItems((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const fresh = local.filter((l) => l.id && !existingIds.has(l.id));
+          return fresh.length > 0 ? [...fresh, ...prev] : prev;
+        });
+      }
+
+      setRemoteSearchResults(remote);
+      if (remote.length === 0 && local.length === 0) {
+        setSearchInfo('No encontramos coincidencias exactas. Prueba con otro título o en inglés.');
+      } else if (remote.length > 0) {
+        setSearchInfo(
+          'Pulsa «+ Añadir al catálogo» en cualquier resultado para guardarlo en el catálogo general.'
+        );
+      }
+      if (onMoodChange) onMoodChange(remote.length + local.length > 0 ? 'excited' : 'calm');
+    } catch (error) {
+      setSearchInfo(error?.message || 'No se pudo completar la búsqueda externa.');
+    } finally {
+      setSearchingRemote(false);
+    }
+  }
+
+  async function handleAddCatalogOrRoom(item, preferredCategory = null) {
+    const key = item.id
+      ? `cat:${item.id}`
+      : `${item.source || 'wikidata'}:${item.external_id || item.title}`;
+
+    setBusyKey(key);
+    setFeedback(null);
+
+    try {
+      // Caso 1: Ya está en global_catalog y queremos añadirlo a la sala activa
+      if (item.id && item.isSavedInCatalog) {
+        if (!activeRoom) {
+          setFeedback({
+            type: 'info',
+            text: `«${item.title}» ya está en el catálogo. Crea o elige una sala en «Salas y Listas» para guardarla en tu lista.`,
+          });
+          return;
+        }
+
+        const res = await apiFetch('/api/items', {
+          method: 'POST',
+          body: {
+            room_id: activeRoom.id,
+            category: item.category === 'series' ? 'series' : 'movie',
+            title: item.title,
+            year: item.year ?? null,
+            duration_minutes: item.duration_minutes ?? null,
+            synopsis: item.synopsis || null,
+            share_to_catalog: false,
+          },
+        });
+
+        if (res?.item && onItemAdded) onItemAdded(res.item);
+        setFeedback({
+          type: 'ok',
+          text: `«${item.title}» añadida a tu sala «${activeRoom.name}».`,
+        });
+        if (onMoodChange) onMoodChange('excited');
+        return;
+      }
+
+      // Caso 2: Título nuevo (desde búsqueda externa o ficha destacada) -> Guardar en global_catalog y en sala si hay una activa
+      let resolvedCatalog = null;
+      let resolvedRoomItem = null;
+
+      if (item.external_id && (item.source === 'wikidata' || item.source === 'wikipedia')) {
+        const res = await apiFetch('/api/resolve', {
+          method: 'POST',
+          body: {
+            source: item.source,
+            external_id: item.external_id,
+            category: preferredCategory || item.category || undefined,
+            room_id: activeRoom?.id || null,
+            add_to_room: Boolean(activeRoom),
+          },
+        });
+        resolvedCatalog = res?.item || null;
+        resolvedRoomItem = res?.room_item || null;
+      } else if (activeRoom) {
+        const res = await apiFetch('/api/items', {
+          method: 'POST',
+          body: {
+            room_id: activeRoom.id,
+            category: preferredCategory || item.category || 'movie',
+            title: item.title,
+            year: item.year ?? null,
+            duration_minutes: item.duration_minutes ?? null,
+            synopsis: item.synopsis || null,
+            share_to_catalog: true,
+          },
+        });
+        resolvedCatalog = res?.catalog_item || null;
+        resolvedRoomItem = res?.item || null;
+      }
+
+      if (resolvedCatalog) {
+        setCatalogItems((prev) => [
+          resolvedCatalog,
+          ...prev.filter((entry) => entry.id !== resolvedCatalog.id),
+        ]);
+      }
+
+      setRemoteSearchResults((prev) =>
+        prev.filter((entry) => entry.external_id !== item.external_id)
+      );
+
+      if (resolvedRoomItem && onItemAdded) {
+        onItemAdded(resolvedRoomItem);
+      }
+
+      setFeedback({
+        type: 'ok',
+        text: activeRoom
+          ? `«${resolvedCatalog?.title || item.title}» sumada al catálogo general y a «${activeRoom.name}».`
+          : `«${resolvedCatalog?.title || item.title}» sumada al catálogo general.`,
+      });
+      if (onMoodChange) onMoodChange('excited');
+    } catch (error) {
+      setFeedback({
+        type: 'error',
+        text: error?.message || 'No se pudo añadir este título.',
+      });
+    } finally {
+      setBusyKey('');
+    }
+  }
+
+  return (
+    <section className="liquid-card panel-card">
+      <div className="panel-header-row">
+        <div>
+          <h2 className="panel-title">Catálogo de Películas y Series</h2>
+          <p className="panel-subtitle">
+            Explora los títulos disponibles o busca cualquier película o serie que falte para
+            sumarla al catálogo y a tu sala.
+          </p>
+        </div>
+
+        <div className="hero-actions">
+          {activeRoom ? (
+            <>
+              <button type="button" className="btn-primary" onClick={onOpenDecider}>
+                ¿Qué vemos hoy? ({pendingCount})
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => onNavigate('rooms')}
+              >
+                Sala: {activeRoom.name}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onNavigate('rooms')}
+            >
+              Crear o unirse a una sala
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Buscador integrado en el catálogo */}
+      <form className="auth-form" onSubmit={handleSearchSubmit}>
+        <div className="search-bar">
+          <input
+            type="text"
+            className="field-input"
+            placeholder="Buscar película o serie en el catálogo o añadir una nueva…"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              if (!e.target.value.trim()) {
+                setRemoteSearchResults([]);
+                setSearchInfo('');
+              }
+            }}
+          />
+          <button
+            type="submit"
+            className="btn-primary"
+            disabled={searchingRemote || searchQuery.trim().length < 2}
+          >
+            {searchingRemote ? 'Buscando…' : 'Buscar y añadir'}
+          </button>
+        </div>
+
+        <div className="filter-pills">
+          {[
+            { id: 'all', label: 'Todas' },
+            { id: 'movie', label: 'Películas' },
+            { id: 'series', label: 'Series' },
+            { id: 'in_room', label: 'En mi sala' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              className={`chip chip-btn ${filterType === tab.id ? 'is-active' : ''}`}
+              onClick={() => setFilterType(tab.id)}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </form>
+
+      {feedback && (
+        <div className={`form-alert is-${feedback.type}`} role="status">
+          {feedback.text}
+        </div>
+      )}
+
+      {/* Resultados externos listos para sumarse al catálogo */}
+      {(remoteSearchResults.length > 0 || searchInfo) && (
+        <div className="catalog-remote-box">
+          <div className="category-group-label">¿NO ESTABA? SÚMALO AL CATÁLOGO</div>
+          {searchInfo && <p className="panel-subtitle">{searchInfo}</p>}
+          {remoteSearchResults.length > 0 && (
+            <div className="search-results">
+              {remoteSearchResults.slice(0, 6).map((rem) => {
+                const key = `${rem.source}:${rem.external_id}`;
+                return (
+                  <div key={key} className="search-result-item">
+                    <div className="search-result-header">
+                      <div>
+                        <div className="search-result-title">{rem.title}</div>
+                        {rem.description && (
+                          <div className="search-result-meta">{rem.description}</div>
+                        )}
+                      </div>
+                      <div className="hero-actions">
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          disabled={busyKey === key}
+                          onClick={() => handleAddCatalogOrRoom(rem, 'movie')}
+                        >
+                          {busyKey === key ? 'Guardando…' : '+ Peli al catálogo'}
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          disabled={busyKey === key}
+                          onClick={() => handleAddCatalogOrRoom(rem, 'series')}
+                        >
+                          {busyKey === key ? 'Guardando…' : '+ Serie al catálogo'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Cuadrícula principal del catálogo */}
+      {loadingCatalog && catalogItems.length === 0 ? (
+        <p className="panel-subtitle">Cargando catálogo de películas y series…</p>
+      ) : visibleCatalog.length === 0 ? (
+        <div className="custom-list-box">
+          <div className="search-result-title">No hay títulos en esta vista</div>
+          <p className="panel-subtitle">
+            Pulsa <strong>Buscar y añadir</strong> arriba para traer esa película o serie al
+            catálogo.
+          </p>
+        </div>
+      ) : (
+        <div className="catalog-grid">
+          {visibleCatalog.map((item, idx) => {
+            const roomEntry =
+              (item.id && roomItemByCatalogId.get(item.id)) ||
+              roomItemByCatalogId.get(`title:${normalizeTitleKey(item.title)}`) ||
+              null;
+
+            const key = item.id
+              ? `cat:${item.id}`
+              : `${item.source || 'wikidata'}:${item.external_id || item.title}`;
+
+            const safeCover = getSafeHref(item.cover_url);
+            const metaLine = [
+              item.year,
+              item.category === 'series'
+                ? item.seasons
+                  ? `${item.seasons} temp.`
+                  : 'Serie'
+                : item.duration_minutes
+                  ? `${item.duration_minutes} min`
+                  : 'Película',
+            ]
+              .filter(Boolean)
+              .join(' · ');
+
+            return (
+              <article key={key} className="catalog-card">
+                <div
+                  className="catalog-poster"
+                  style={{
+                    background: item.accent || getCardGradient(item.title, idx),
+                  }}
+                  onClick={() => setSelectedDetail(item)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') setSelectedDetail(item);
+                  }}
+                >
+                  {safeCover && (
+                    <img
+                      src={safeCover}
+                      alt={item.title}
+                      className="catalog-poster-img"
+                      loading="lazy"
+                    />
+                  )}
+                  <span className="catalog-type-badge">
+                    {item.category === 'series' ? 'Serie' : 'Película'}
+                  </span>
+                  {roomEntry && (
+                    <span className="catalog-room-badge">
+                      {roomEntry.status === 'completed' ? 'Vista ✓' : 'En tu sala ✓'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="catalog-card-body">
+                  <h3
+                    className="catalog-card-title"
+                    onClick={() => setSelectedDetail(item)}
+                  >
+                    {item.title}
+                  </h3>
+                  <div className="catalog-card-meta">{metaLine}</div>
+
+                  {Array.isArray(item.genres) && item.genres.length > 0 && (
+                    <div className="catalog-genres-row">
+                      {item.genres.slice(0, 2).map((g) => (
+                        <span key={g} className="catalog-genre-pill">
+                          {g}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
+                  <p className="catalog-card-synopsis">
+                    {item.synopsis || 'Ficha disponible en el catálogo compartido.'}
+                  </p>
+
+                  <div className="catalog-card-actions">
+                    {roomEntry ? (
+                      <button
+                        type="button"
+                        className="mini-btn is-equipped-btn"
+                        onClick={() => onNavigate('rooms')}
+                      >
+                        Ver en mi sala
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={busyKey === key}
+                        onClick={() => handleAddCatalogOrRoom(item)}
+                      >
+                        {busyKey === key
+                          ? 'Añadiendo…'
+                          : item.isSavedInCatalog
+                            ? '+ A mi sala'
+                            : '+ Añadir al catálogo'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      onClick={() => setSelectedDetail(item)}
+                    >
+                      Ficha
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal de detalle de película / serie */}
+      {selectedDetail && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSelectedDetail(null)}
+        >
+          <div
+            className="liquid-card modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header-row">
+              <div>
+                <div className="hero-eyebrow">
+                  {selectedDetail.category === 'series' ? 'Serie' : 'Película'}
+                  {selectedDetail.year ? ` · ${selectedDetail.year}` : ''}
+                </div>
+                <h3 className="panel-title">{selectedDetail.title}</h3>
+              </div>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => setSelectedDetail(null)}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            {Array.isArray(selectedDetail.genres) && selectedDetail.genres.length > 0 && (
+              <div className="filter-pills">
+                {selectedDetail.genres.map((g) => (
+                  <span key={g} className="chip">
+                    {g}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <p className="hero-copy">
+              {selectedDetail.synopsis || 'Sin sinopsis disponible todavía.'}
+            </p>
+
+            <div className="hero-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => {
+                  const target = selectedDetail;
+                  setSelectedDetail(null);
+                  handleAddCatalogOrRoom(target);
+                }}
+              >
+                {activeRoom
+                  ? `Guardar en «${activeRoom.name}»`
+                  : 'Guardar en el catálogo'}
+              </button>
+
+              {getSafeHref(selectedDetail.wiki_url) && (
+                <a
+                  className="btn-secondary"
+                  href={getSafeHref(selectedDetail.wiki_url)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Ver ficha externa
+                </a>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

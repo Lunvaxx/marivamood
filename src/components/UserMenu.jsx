@@ -48,10 +48,10 @@ export default function UserMenu({
     <div className="user-menu-wrap" ref={wrapRef}>
       <button
         type="button"
-        className={`avatar-trigger ${open ? 'is-open' : ''}`}
+        className={`avatar-trigger is-compact ${open ? 'is-open' : ''}`}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label="Abrir menú de usuario"
+        aria-label="Abrir menú de perfil"
         onClick={() => setOpen((prev) => !prev)}
       >
         {profile?.avatar_url ? (
@@ -59,17 +59,25 @@ export default function UserMenu({
         ) : (
           <span className="avatar-initials">{initials}</span>
         )}
-        <span className="avatar-handle">
-          {username ? `@${username}` : displayName}
-        </span>
-        {isPro && <span className="pro-mini-badge">PRO</span>}
-        <span className="avatar-caret" aria-hidden="true">
-          ▾
-        </span>
+        <svg
+          className="hamburger-icon"
+          width="18"
+          height="18"
+          viewBox="0 0 18 18"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M3 5H15M3 9H15M3 13H15"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </svg>
       </button>
 
       {open && (
-        <div className="liquid-card user-dropdown" role="menu">
+        <div className="user-dropdown" role="menu">
           <div className="user-dropdown-head">
             <div className="user-dropdown-name">{displayName}</div>
             <div className="user-dropdown-sub">
@@ -97,7 +105,7 @@ export default function UserMenu({
               onClick={() => handleSelect('customize')}
             >
               <span>Personalizar</span>
-              <span className="dropdown-hint">Día/Noche, paletas, Slime</span>
+              <span className="dropdown-hint">Día/Noche, paletas, cursor</span>
             </button>
 
             <button
