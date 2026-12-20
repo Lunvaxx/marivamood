@@ -1,244 +1,435 @@
-import {
-  ALL_CATEGORIES,
-  FREE_CATEGORIES,
-  getRoomMembership,
-  isSafeHttpUrl,
-  isValidUuid,
-  readJsonBody,
-  requireAdmin,
-  requireUser,
-  sanitizeText,
-} from './_lib/supabase.js';
-import { resolveFromWikidata, resolveFromWikipedia } from './_lib/wikimedia.js';
+import { createClient } from '@supabase/supabase-js';
+import { requireUser, sendJson } from './_lib/auth.js';
+
+const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
+const WIKIPEDIA_ES_API = 'https://es.wikipedia.org/w/api.php';
+const COMMONS_FILE_PATH = 'https://commons.wikimedia.org/wiki/Special:FilePath/';
+const USER_AGENT = 'MarivaMood/1.0 (https://marivamood.vercel.app; contact@marivamood.vercel.app)';
+
+const MOVIE_QIDS = new Set([
+  'Q11424', 'Q24862', 'Q93204', 'Q202866', 'Q130232', 'Q29168811', 'Q229390', 'Q506240',
+]);
+
+const SERIES_QIDS = new Set([
+  'Q5398426', 'Q15416', 'Q1259759', 'Q581714', 'Q63952888', 'Q217178', 'Q526877',
+]);
+
+function cleanText(value, maxLen = 2000) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.replace(/\s+/g, ' ').trim();
+  if (!trimmed) return null;
+  return trimmed.slice(0, maxLen);
+}
+
+function isSafeHttpUrl(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeYear(value) {
+  if (!value || typeof value !== 'string') return null;
+  const match = value.match(/(\d{4})/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  if (!Number.isFinite(year) || year < 1880 || year > 2100) return null;
+  return year;
+}
+
+function commonsImageUrl(fileName, width = 800) {
+  if (!fileName || typeof fileName !== 'string') return null;
+  const normalized = fileName.trim().replace(/^File:/i, '').replace(/ /g, '_');
+  if (!normalized) return null;
+  return `${COMMONS_FILE_PATH}${encodeURIComponent(normalized)}?width=${width}`;
+}
+
+function extractClaims(entity, prop) {
+  const claims = entity?.claims?.[prop];
+  return Array.isArray(claims) ? claims : [];
+}
+
+function extractEntityIds(entity, prop) {
+  return extractClaims(entity, prop)
+    .map((c) => c?.mainsnak?.datavalue?.value?.id)
+    .filter((id) => typeof id === 'string' && /^Q\d+$/.test(id));
+}
+
+function extractFirstTimeYear(entity, prop) {
+  for (const claim of extractClaims(entity, prop)) {
+    const time = claim?.mainsnak?.datavalue?.value?.time;
+    const year = normalizeYear(time);
+    if (year) return year;
+  }
+  return null;
+}
+
+function extractFirstQuantity(entity, prop) {
+  for (const claim of extractClaims(entity, prop)) {
+    const amount = claim?.mainsnak?.datavalue?.value?.amount;
+    if (typeof amount === 'string') {
+      const parsed = Number(amount.replace(/^\+/, ''));
+      if (Number.isFinite(parsed) && parsed > 0) return Math.round(parsed);
+    }
+  }
+  return null;
+}
+
+function extractFirstString(entity, prop) {
+  for (const claim of extractClaims(entity, prop)) {
+    const val = claim?.mainsnak?.datavalue?.value;
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return null;
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url, {
+    headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`UPSTREAM_${res.status}`);
+  return res.json();
+}
+
+async function fetchWikidataEntities(ids) {
+  const unique = [...new Set(ids)].slice(0, 50);
+  if (unique.length === 0) return {};
+  const params = new URLSearchParams({
+    action: 'wbgetentities',
+    ids: unique.join('|'),
+    languages: 'es|en',
+    props: 'labels|descriptions|claims|sitelinks',
+    format: 'json',
+  });
+  const data = await fetchJson(`${WIKIDATA_API}?${params.toString()}`);
+  return data?.entities || {};
+}
+
+async function fetchWikipediaSummaryByTitle(title) {
+  if (!title) return null;
+  const url = `https://es.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title)}`;
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (data?.type === 'disambiguation') return null;
+    return {
+      extract: cleanText(data?.extract, 1200),
+      thumbnail: isSafeHttpUrl(data?.thumbnail?.source) ? data.thumbnail.source : null,
+      original_image: isSafeHttpUrl(data?.originalimage?.source) ? data.originalimage.source : null,
+      wiki_url: isSafeHttpUrl(data?.content_urls?.desktop?.page) ? data.content_urls.desktop.page : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveWikipediaTitleToQid(title) {
+  const params = new URLSearchParams({
+    action: 'query',
+    titles: title,
+    prop: 'pageprops',
+    ppprop: 'wikibase_item',
+    format: 'json',
+    redirects: '1',
+  });
+  const data = await fetchJson(`${WIKIPEDIA_ES_API}?${params.toString()}`);
+  const pages = Object.values(data?.query?.pages || {});
+  const qid = pages[0]?.pageprops?.wikibase_item;
+  return typeof qid === 'string' && /^Q\d+$/.test(qid) ? qid : null;
+}
+
+function getServiceClient(fallbackClient) {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  if (!serviceKey || !supabaseUrl) return fallbackClient;
+  return createClient(supabaseUrl, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
-    return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
-  }
-
-  const body = readJsonBody(req);
-  if (!body) {
-    return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
-  }
-
-  // Acción exclusiva de administrador: establecer o cambiar la portada de un título del catálogo
-  if (body.action === 'set_cover') {
-    const { data: prof } = await auth.supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', auth.user.id)
-      .maybeSingle();
-
-    if (prof?.role !== 'admin') {
-      return sendJson(res, 403, { error: 'ADMIN_ONLY' });
-    }
-
-    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-    let db = auth.supabase;
-
-    if (serviceKey && supabaseUrl) {
-      const { createClient } = await import('@supabase/supabase-js');
-      db = createClient(supabaseUrl, serviceKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-    }
-
-    const rawCover = cleanText(body.cover_url, 1500);
-    const coverUrl = rawCover && isSafeHttpUrl(rawCover) ? rawCover : null;
-    const catalogId = cleanText(body.catalog_id, 80);
-    const title = cleanText(body.title, 200);
-    const category = body.category === 'series' ? 'series' : 'movie';
-
-    if (!catalogId && !title) {
-      return sendJson(res, 400, { error: 'TITLE_OR_ID_REQUIRED' });
-    }
-
-    let existing = null;
-    if (catalogId) {
-      const { data } = await db
-        .from('global_catalog')
-        .select('*')
-        .eq('id', catalogId)
-        .maybeSingle();
-      existing = data;
-    }
-
-    if (!existing && title) {
-      const { data } = await db
-        .from('global_catalog')
-        .select('*')
-        .ilike('title', title)
-        .eq('category', category)
-        .limit(1)
-        .maybeSingle();
-      existing = data;
-    }
-
-    if (existing) {
-      const { data: updated, error: updErr } = await db
-        .from('global_catalog')
-        .update({
-          cover_url: coverUrl,
-          cover_type: coverUrl ? 'custom_admin' : null,
-        })
-        .eq('id', existing.id)
-        .select('*')
-        .single();
-
-      if (updErr) {
-        return sendJson(res, 500, {
-          error: updErr.message || 'SET_COVER_FAILED',
-        });
-      }
-      return sendJson(res, 200, { item: updated });
-    }
-
-    const payload = {
-      source: cleanText(body.source, 40) || 'wikidata',
-      external_id: cleanText(body.external_id, 120) || `custom_${Date.now()}`,
-      category,
-      title,
-      original_title: cleanText(body.original_title, 200),
-      year: Number.isFinite(Number(body.year)) ? Number(body.year) : null,
-      duration_minutes: Number.isFinite(Number(body.duration_minutes))
-        ? Number(body.duration_minutes)
-        : null,
-      seasons: Number.isFinite(Number(body.seasons)) ? Number(body.seasons) : null,
-      synopsis: cleanText(body.synopsis, 2000),
-      genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
-      cover_type: coverUrl ? 'custom_admin' : null,
-      cover_url: coverUrl,
-      created_by: auth.user.id,
-    };
-
-    const { data: inserted, error: insErr } = await db
-      .from('global_catalog')
-      .insert(payload)
-      .select('*')
-      .single();
-
-    if (insErr) {
-      return sendJson(res, 500, {
-        error: insErr.message || 'SET_COVER_FAILED',
-      });
-    }
-    return sendJson(res, 200, { item: inserted });
+    return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED' });
   }
 
   const auth = await requireUser(req, res);
   if (!auth) return;
 
-  const source = body.source === 'wikipedia' ? 'wikipedia' : 'wikidata';
-  const externalId = sanitizeText(body.external_id, 160);
-  const preferredCategory = ALL_CATEGORIES.has(body.category) ? body.category : null;
-  const roomId = body.room_id || null;
-  const addToRoom = body.add_to_room === true;
+  const body = req.body || {};
 
-  if (!externalId) {
-    return res.status(400).json({ ok: false, error: 'MISSING_EXTERNAL_ID' });
-  }
-
-  try {
-    let membership = null;
-    if (roomId) {
-      membership = await getRoomMembership(auth.supabase, roomId, auth.user.id);
-      if (!membership) {
-        return res.status(403).json({ ok: false, error: 'NOT_ROOM_MEMBER' });
-      }
-    }
-
-    let { data: catalogItem } = await auth.supabase
-      .from('global_catalog')
-      .select('*')
-      .eq('source', source)
-      .eq('external_id', externalId)
-      .maybeSingle();
-
-    let cached = Boolean(catalogItem);
-
-    if (!catalogItem) {
-      const resolved =
-        source === 'wikidata'
-          ? await resolveFromWikidata(externalId, preferredCategory)
-          : await resolveFromWikipedia(externalId, preferredCategory);
-
-      const { data: existingAfterResolve } = await auth.supabase
-        .from('global_catalog')
-        .select('*')
-        .eq('source', resolved.source)
-        .eq('external_id', resolved.external_id)
+  if (body.action === 'set_cover') {
+    try {
+      const { data: prof, error: profErr } = await auth.supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', auth.user.id)
         .maybeSingle();
 
-      if (existingAfterResolve) {
-        catalogItem = existingAfterResolve;
-        cached = true;
-      } else {
-        const { data: inserted, error: insertError } = await auth.supabase
+      if (profErr) {
+        return sendJson(res, 500, { error: 'PROFILE_CHECK_FAILED', detail: profErr.message });
+      }
+      if (prof?.role !== 'admin') {
+        return sendJson(res, 403, { error: 'ADMIN_ONLY' });
+      }
+
+      const db = getServiceClient(auth.supabase);
+      const rawCover = cleanText(body.cover_url, 1500);
+      const coverUrl = rawCover && isSafeHttpUrl(rawCover) ? rawCover : null;
+      const catalogId = cleanText(body.catalog_id, 80);
+      const title = cleanText(body.title, 200);
+      const category = body.category === 'series' ? 'series' : 'movie';
+
+      if (!catalogId && !title) {
+        return sendJson(res, 400, { error: 'TITLE_OR_ID_REQUIRED' });
+      }
+
+      let existing = null;
+      if (catalogId) {
+        const { data } = await db
           .from('global_catalog')
-          .insert({ ...resolved, created_by: auth.user.id })
+          .select('*')
+          .eq('id', catalogId)
+          .maybeSingle();
+        existing = data;
+      }
+
+      if (!existing && title) {
+        const { data } = await db
+          .from('global_catalog')
+          .select('*')
+          .ilike('title', title)
+          .eq('category', category)
+          .limit(1)
+          .maybeSingle();
+        existing = data;
+      }
+
+      if (existing) {
+        const { data: updated, error: updErr } = await db
+          .from('global_catalog')
+          .update({
+            cover_url: coverUrl,
+            cover_type: coverUrl ? 'custom_admin' : null,
+          })
+          .eq('id', existing.id)
           .select('*')
           .single();
 
-        if (insertError) throw insertError;
-        catalogItem = inserted;
-      }
-    }
-
-    let roomItem = null;
-    if (addToRoom) {
-      if (!membership) {
-        return res.status(400).json({ ok: false, error: 'ROOM_ID_REQUIRED' });
+        if (updErr) {
+          return sendJson(res, 500, { error: 'SET_COVER_FAILED', detail: updErr.message });
+        }
+        return sendJson(res, 200, { item: updated });
       }
 
-      const finalCategory = catalogItem.category;
-      if (!FREE_CATEGORIES.has(finalCategory) && !membership.is_pro) {
-        return res.status(403).json({
-          ok: false,
-          error: 'PRO_REQUIRED',
-          category: finalCategory,
-        });
-      }
+      const payload = {
+        source: cleanText(body.source, 40) || 'wikidata',
+        external_id: cleanText(body.external_id, 120) || `custom_${Date.now()}`,
+        category,
+        title,
+        original_title: cleanText(body.original_title, 200),
+        year: Number.isFinite(Number(body.year)) ? Number(body.year) : null,
+        duration_minutes: Number.isFinite(Number(body.duration_minutes))
+          ? Number(body.duration_minutes)
+          : null,
+        seasons: Number.isFinite(Number(body.seasons)) ? Number(body.seasons) : null,
+        synopsis: cleanText(body.synopsis, 2000),
+        genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
+        cover_type: coverUrl ? 'custom_admin' : null,
+        cover_url: coverUrl,
+        created_by: auth.user.id,
+      };
 
-      const { data: added, error: roomErr } = await auth.supabase
-        .from('room_items')
-        .insert({
-          room_id: membership.id,
-          catalog_id: catalogItem.id,
-          category: finalCategory,
-          title: catalogItem.title,
-          year: catalogItem.year,
-          duration_minutes: catalogItem.duration_minutes,
-          synopsis: catalogItem.synopsis,
-          added_by: auth.user.id,
-        })
+      const { data: inserted, error: insErr } = await db
+        .from('global_catalog')
+        .insert(payload)
         .select('*')
         .single();
 
-      if (roomErr) throw roomErr;
-      roomItem = added;
-
-      await auth.supabase.from('room_activity').insert({
-        room_id: membership.id,
-        user_id: auth.user.id,
-        room_item_id: added.id,
-        action: 'item_added',
-        category: finalCategory,
-        payload: { title: catalogItem.title, source: catalogItem.source },
+      if (insErr) {
+        return sendJson(res, 500, { error: 'SET_COVER_FAILED', detail: insErr.message });
+      }
+      return sendJson(res, 200, { item: inserted });
+    } catch (err) {
+      return sendJson(res, 500, {
+        error: 'SET_COVER_FAILED',
+        detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
       });
     }
+  }
 
-    return res.status(200).json({
-      ok: true,
-      cached,
-      item: catalogItem,
-      room_item: roomItem,
-    });
-  } catch (err) {
-    if (err.status === 400 || err.status === 404 || err.status === 429) {
-      return res.status(err.status).json({ ok: false, error: err.message });
+  const source = body.source === 'wikipedia' ? 'wikipedia' : 'wikidata';
+  let externalId = cleanText(body.external_id, 160);
+  if (!externalId) {
+    return sendJson(res, 400, { error: 'EXTERNAL_ID_REQUIRED' });
+  }
+
+  try {
+    if (source === 'wikipedia' || !/^Q\d+$/i.test(externalId)) {
+      const resolvedQid = await resolveWikipediaTitleToQid(externalId);
+      if (!resolvedQid) {
+        return sendJson(res, 404, { error: 'ENTITY_NOT_FOUND' });
+      }
+      externalId = resolvedQid;
+    } else {
+      externalId = externalId.toUpperCase();
     }
-    console.error('Error en /api/resolve:', err);
-    return res.status(500).json({ ok: false, error: 'RESOLVE_FAILED' });
+
+    const entities = await fetchWikidataEntities([externalId]);
+    const entity = entities[externalId];
+    if (!entity || entity.missing !== undefined) {
+      return sendJson(res, 404, { error: 'ENTITY_NOT_FOUND' });
+    }
+
+    const instanceIds = extractEntityIds(entity, 'P31');
+    let category = body.category === 'series' || body.category === 'movie' ? body.category : null;
+    if (!category) {
+      if (instanceIds.some((id) => SERIES_QIDS.has(id))) category = 'series';
+      else category = 'movie';
+    }
+
+    const title =
+      cleanText(entity?.labels?.es?.value, 200) ||
+      cleanText(entity?.labels?.en?.value, 200) ||
+      externalId;
+    const originalTitle =
+      cleanText(extractFirstString(entity, 'P1476'), 200) ||
+      cleanText(entity?.labels?.en?.value, 200) ||
+      null;
+
+    const year =
+      extractFirstTimeYear(entity, 'P577') ||
+      extractFirstTimeYear(entity, 'P580') ||
+      null;
+    const durationMinutes = category === 'movie' ? extractFirstQuantity(entity, 'P2047') : null;
+    const seasons = category === 'series' ? extractFirstQuantity(entity, 'P2437') : null;
+    const episodes = category === 'series' ? extractFirstQuantity(entity, 'P1113') : null;
+
+    const genreIds = extractEntityIds(entity, 'P136').slice(0, 6);
+    const directorIds = extractEntityIds(entity, 'P57').slice(0, 4);
+    const relatedEntities = await fetchWikidataEntities([...genreIds, ...directorIds]);
+
+    const genres = genreIds
+      .map((id) => relatedEntities[id]?.labels?.es?.value || relatedEntities[id]?.labels?.en?.value)
+      .filter(Boolean);
+    const directors = directorIds
+      .map((id) => relatedEntities[id]?.labels?.es?.value || relatedEntities[id]?.labels?.en?.value)
+      .filter(Boolean);
+
+    const esWikiTitle = entity?.sitelinks?.eswiki?.title || null;
+    const wikiSummary = esWikiTitle ? await fetchWikipediaSummaryByTitle(esWikiTitle) : null;
+
+    const wdImage = extractFirstString(entity, 'P18');
+    const coverUrl =
+      wikiSummary?.thumbnail ||
+      wikiSummary?.original_image ||
+      (wdImage ? commonsImageUrl(wdImage, 700) : null);
+
+    const synopsis =
+      wikiSummary?.extract ||
+      cleanText(entity?.descriptions?.es?.value, 600) ||
+      cleanText(entity?.descriptions?.en?.value, 600) ||
+      null;
+
+    const catalogPayload = {
+      source: 'wikidata',
+      external_id: externalId,
+      category,
+      title,
+      original_title: originalTitle,
+      year,
+      duration_minutes: durationMinutes,
+      seasons,
+      episodes,
+      synopsis,
+      genres,
+      tags: instanceIds.some((id) => MOVIE_QIDS.has(id)) ? ['cine'] : [],
+      cover_type: coverUrl ? 'wikidata_commons' : null,
+      cover_url: coverUrl,
+      wiki_url: wikiSummary?.wiki_url || `https://www.wikidata.org/wiki/${externalId}`,
+      metadata: {
+        wikidata_id: externalId,
+        directors,
+        resolved_from: source,
+      },
+      created_by: auth.user.id,
+    };
+
+    const db = getServiceClient(auth.supabase);
+    const { data: existingCatalog } = await db
+      .from('global_catalog')
+      .select('*')
+      .eq('source', 'wikidata')
+      .eq('external_id', externalId)
+      .maybeSingle();
+
+    let catalogItem = existingCatalog;
+    if (existingCatalog) {
+      const { data: updated } = await db
+        .from('global_catalog')
+        .update({
+          category: existingCatalog.category || category,
+          title: existingCatalog.title || title,
+          synopsis: existingCatalog.synopsis || synopsis,
+          genres: existingCatalog.genres?.length ? existingCatalog.genres : genres,
+          cover_url: existingCatalog.cover_url || coverUrl,
+          wiki_url: existingCatalog.wiki_url || catalogPayload.wiki_url,
+        })
+        .eq('id', existingCatalog.id)
+        .select('*')
+        .single();
+      catalogItem = updated || existingCatalog;
+    } else {
+      const { data: inserted, error: insErr } = await db
+        .from('global_catalog')
+        .insert(catalogPayload)
+        .select('*')
+        .single();
+      if (insErr) {
+        return sendJson(res, 500, { error: 'CATALOG_INSERT_FAILED', detail: insErr.message });
+      }
+      catalogItem = inserted;
+    }
+
+    let roomItem = null;
+    if (body.add_to_room && body.room_id) {
+      const { data: membership } = await auth.supabase
+        .from('room_members')
+        .select('role')
+        .eq('room_id', body.room_id)
+        .eq('user_id', auth.user.id)
+        .maybeSingle();
+
+      if (membership) {
+        const { data: createdItem } = await auth.supabase
+          .from('room_items')
+          .insert({
+            room_id: body.room_id,
+            catalog_id: catalogItem.id,
+            added_by: auth.user.id,
+            category: catalogItem.category,
+            title: catalogItem.title,
+            year: catalogItem.year,
+            duration_minutes: catalogItem.duration_minutes,
+            synopsis: catalogItem.synopsis,
+            status: 'pending',
+          })
+          .select('*')
+          .single();
+        roomItem = createdItem || null;
+      }
+    }
+
+    return sendJson(res, 200, { item: catalogItem, room_item: roomItem });
+  } catch (err) {
+    return sendJson(res, 500, {
+      error: 'RESOLVE_FAILED',
+      detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
+    });
   }
 }
