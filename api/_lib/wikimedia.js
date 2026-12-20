@@ -184,7 +184,7 @@ async function searchWikipediaPoster(lang, searchQuery) {
   const url =
     `https://${lang}.wikipedia.org/w/api.php?action=query` +
     `&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=4` +
-    `&prop=pageimages&piprop=thumbnail&pithumbsize=600&pilicense=any&format=json`;
+    `&prop=pageimages&piprop=original|thumbnail&pithumbsize=300&pilicense=any&format=json`;
 
   try {
     const data = await fetchJson(url, 1);
@@ -193,7 +193,7 @@ async function searchWikipediaPoster(lang, searchQuery) {
     );
 
     for (const page of pages) {
-      const src = page?.thumbnail?.source;
+      const src = page?.original?.source || page?.thumbnail?.source;
       if (
         typeof src === 'string' &&
         src.startsWith('https://') &&
