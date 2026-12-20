@@ -180,8 +180,39 @@ function getPositiveIntClaim(claims, prop) {
   return rounded <= 10000 ? rounded : null;
 }
 
+async function searchWikipediaPoster(lang, searchQuery) {
+  const url =
+    `https://${lang}.wikipedia.org/w/api.php?action=query` +
+    `&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=4` +
+    `&prop=pageimages&piprop=thumbnail&pithumbsize=600&format=json`;
+
+  try {
+    const data = await fetchJson(url, 1);
+    const pages = Object.values(data?.query?.pages || {}).sort(
+      (a, b) => (a.index || 99) - (b.index || 99)
+    );
+
+    for (const page of pages) {
+      const src = page?.thumbnail?.source;
+      if (
+        typeof src === 'string' &&
+        src.startsWith('https://') &&
+        !/\.svg(\.png)?$/i.test(src)
+      ) {
+        return src;
+      }
+    }
+  } catch {
+    // Continuamos con el siguiente proveedor
+  }
+
+  return null;
+}
+
 export async function fetchPosterFallback(title, originalTitle = '', category = 'movie') {
-  const candidates = [...new Set([originalTitle, title].map((t) => String(t || '').trim()).filter(Boolean))];
+  const candidates = [
+    ...new Set([originalTitle, title].map((t) => String(t || '').trim()).filter(Boolean)),
+  ];
   if (candidates.length === 0) return null;
 
   for (const candidate of candidates) {
@@ -196,25 +227,21 @@ export async function fetchPosterFallback(title, originalTitle = '', category = 
           return tvImg;
         }
       } catch {
-        // Seguimos con el siguiente proveedor
+        // Seguimos con Wikipedia
       }
     }
 
-    try {
-      const entity = category === 'series' ? 'tvSeason' : 'movie';
-      const media = category === 'series' ? 'tvShow' : 'movie';
-      const itunesUrl =
-        `https://itunes.apple.com/search?term=${encodeURIComponent(candidate)}` +
-        `&media=${media}&entity=${entity}&limit=3`;
-      const itunesData = await fetchJson(itunesUrl, 0);
-      const firstWithArt = (itunesData?.results || []).find((r) => r?.artworkUrl100);
-      if (firstWithArt?.artworkUrl100) {
-        const hiRes = String(firstWithArt.artworkUrl100).replace('100x100bb', '600x900bb');
-        if (hiRes.startsWith('https://')) return hiRes;
-      }
-    } catch {
-      // Seguimos con el siguiente candidato
-    }
+    const suffixEn = category === 'series' ? 'TV series' : 'film';
+    const wikiEnPoster =
+      (await searchWikipediaPoster('en', `${candidate} ${suffixEn}`)) ||
+      (await searchWikipediaPoster('en', candidate));
+    if (wikiEnPoster) return wikiEnPoster;
+
+    const suffixEs = category === 'series' ? 'serie de televisión' : 'película';
+    const wikiEsPoster =
+      (await searchWikipediaPoster('es', `${candidate} ${suffixEs}`)) ||
+      (await searchWikipediaPoster('es', candidate));
+    if (wikiEsPoster) return wikiEsPoster;
   }
 
   return null;

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api.js';
 import { getSafeHref } from '../lib/categories.js';
 
-const POSTER_CACHE_KEY = 'marivamood_poster_cache_v1';
+const POSTER_CACHE_KEY = 'marivamood_poster_cache_v2';
 
 const FEATURED_STARTERS = [
   {
@@ -164,16 +164,27 @@ const FEATURED_STARTERS = [
 ];
 
 const FALLBACK_GRADIENTS = [
-  'linear-gradient(135deg, #1b3a2f 0%, #2d6a4f 100%)',
-  'linear-gradient(135deg, #232946 0%, #3e4c7a 100%)',
-  'linear-gradient(135deg, #3a1f3d 0%, #6b356e 100%)',
-  'linear-gradient(135deg, #1d3557 0%, #457b9d 100%)',
-  'linear-gradient(135deg, #3d2c2e 0%, #6e474b 100%)',
+  'linear-gradient(145deg, #162e26 0%, #264d3e 52%, #13221c 100%)',
+  'linear-gradient(145deg, #1c233b 0%, #34426b 52%, #151a2c 100%)',
+  'linear-gradient(145deg, #321a36 0%, #5c2d63 52%, #221226 100%)',
+  'linear-gradient(145deg, #182c48 0%, #2f5578 52%, #122035 100%)',
+  'linear-gradient(145deg, #362427 0%, #613d43 52%, #241719 100%)',
 ];
 
 function getCardGradient(title, idx = 0) {
   const code = String(title || '').charCodeAt(0) || idx;
   return FALLBACK_GRADIENTS[(code + idx) % FALLBACK_GRADIENTS.length];
+}
+
+function getPosterMonogram(title) {
+  const words = String(title || '')
+    .replace(/\(.*?\)/g, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length === 0) return 'MM';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0] || ''}${words[1][0] || ''}`.toUpperCase();
 }
 
 function normalizeTitleKey(title) {
@@ -273,7 +284,6 @@ export default function CatalogView({
     return merged;
   }, [catalogItems]);
 
-  // Completa automáticamente las carátulas de cualquier ficha que no tenga imagen aún
   useEffect(() => {
     if (loadingCatalog) return undefined;
 
@@ -313,7 +323,7 @@ export default function CatalogView({
             });
           }
         } catch {
-          // Si falla una carátula, conserva su portada degradada
+          // Si falla una carátula, conserva su diseño minimalista
         }
       }
     }
@@ -699,8 +709,33 @@ export default function CatalogView({
                       }}
                     />
                   ) : (
-                    <div className="catalog-poster-fallback" aria-hidden="true">
-                      <span>{item.title}</span>
+                    <div className="catalog-poster-art" aria-hidden="true">
+                      <div className="catalog-poster-frame">
+                        <div className="catalog-poster-emblem">
+                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                            <rect
+                              x="3"
+                              y="5"
+                              width="18"
+                              height="14"
+                              rx="2.5"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                            />
+                            <path
+                              d="M7 5V19M17 5V19M3 9.5H7M17 9.5H21M3 14.5H7M17 14.5H21"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                            />
+                          </svg>
+                        </div>
+                        <span className="catalog-poster-monogram">
+                          {getPosterMonogram(item.title)}
+                        </span>
+                        <span className="catalog-poster-stamp">
+                          {item.year || (item.category === 'series' ? 'SERIE' : 'CINE')}
+                        </span>
+                      </div>
                     </div>
                   )}
                   <span className="catalog-type-badge">
