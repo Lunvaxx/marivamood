@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api.js';
 import { getSafeHref } from '../lib/categories.js';
+
+const POSTER_CACHE_KEY = 'marivamood_poster_cache_v1';
 
 const FEATURED_STARTERS = [
   {
@@ -8,6 +10,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q106589659',
     category: 'series',
     title: 'Arcane',
+    original_title: 'Arcane',
     year: 2021,
     seasons: 2,
     genres: ['Animación', 'Ciencia ficción', 'Acción'],
@@ -20,6 +23,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q13417189',
     category: 'movie',
     title: 'Interstellar',
+    original_title: 'Interstellar',
     year: 2014,
     duration_minutes: 169,
     genres: ['Ciencia ficción', 'Drama', 'Aventura'],
@@ -32,6 +36,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q1079',
     category: 'series',
     title: 'Breaking Bad',
+    original_title: 'Breaking Bad',
     year: 2008,
     seasons: 5,
     genres: ['Drama', 'Suspense', 'Crimen'],
@@ -44,6 +49,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q155653',
     category: 'movie',
     title: 'El viaje de Chihiro',
+    original_title: 'Spirited Away',
     year: 2001,
     duration_minutes: 125,
     genres: ['Animación', 'Fantasía', 'Aventura'],
@@ -56,6 +62,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q19798734',
     category: 'series',
     title: 'Stranger Things',
+    original_title: 'Stranger Things',
     year: 2016,
     seasons: 4,
     genres: ['Ciencia ficción', 'Terror', 'Misterio'],
@@ -68,6 +75,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q25188',
     category: 'movie',
     title: 'Origen (Inception)',
+    original_title: 'Inception',
     year: 2010,
     duration_minutes: 148,
     genres: ['Ciencia ficción', 'Acción', 'Suspense'],
@@ -80,6 +88,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q104850608',
     category: 'series',
     title: 'The Last of Us',
+    original_title: 'The Last of Us',
     year: 2023,
     seasons: 2,
     genres: ['Drama', 'Ciencia ficción', 'Aventura'],
@@ -92,6 +101,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q61448040',
     category: 'movie',
     title: 'Parásitos',
+    original_title: 'Parasite',
     year: 2019,
     duration_minutes: 132,
     genres: ['Suspense', 'Drama', 'Comedia negra'],
@@ -104,6 +114,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q28443741',
     category: 'series',
     title: 'Dark',
+    original_title: 'Dark',
     year: 2017,
     seasons: 3,
     genres: ['Ciencia ficción', 'Misterio', 'Suspense'],
@@ -116,6 +127,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q20856803',
     category: 'movie',
     title: 'La La Land',
+    original_title: 'La La Land',
     year: 2016,
     duration_minutes: 128,
     genres: ['Romance', 'Musical', 'Drama'],
@@ -128,6 +140,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q76448600',
     category: 'movie',
     title: 'Spider-Man: Cruzando el Multiverso',
+    original_title: 'Spider-Man: Across the Spider-Verse',
     year: 2023,
     duration_minutes: 140,
     genres: ['Animación', 'Acción', 'Aventura'],
@@ -140,6 +153,7 @@ const FEATURED_STARTERS = [
     external_id: 'Q85795211',
     category: 'series',
     title: 'Gambito de dama',
+    original_title: "The Queen's Gambit",
     year: 2020,
     seasons: 1,
     genres: ['Drama'],
@@ -170,6 +184,23 @@ function normalizeTitleKey(title) {
     .trim();
 }
 
+function readPosterCache() {
+  try {
+    const raw = localStorage.getItem(POSTER_CACHE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writePosterCache(cache) {
+  try {
+    localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignoramos si el almacenamiento está lleno
+  }
+}
+
 export default function CatalogView({
   activeRoom,
   roomItems = [],
@@ -181,7 +212,11 @@ export default function CatalogView({
 }) {
   const [catalogItems, setCatalogItems] = useState([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
-  const [filterType, setFilterType] = useState('all'); // 'all' | 'movie' | 'series' | 'in_room'
+  const [posterMap, setPosterMap] = useState(() => readPosterCache());
+  const [brokenPosters, setBrokenPosters] = useState(() => new Set());
+  const attemptedPosterKeys = useRef(new Set());
+
+  const [filterType, setFilterType] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [remoteSearchResults, setRemoteSearchResults] = useState([]);
@@ -238,6 +273,57 @@ export default function CatalogView({
     return merged;
   }, [catalogItems]);
 
+  // Completa automáticamente las carátulas de cualquier ficha que no tenga imagen aún
+  useEffect(() => {
+    if (loadingCatalog) return undefined;
+
+    const missing = combinedCatalog.filter((item) => {
+      const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
+      if (getSafeHref(item.cover_url)) return false;
+      if (posterMap[pKey]) return false;
+      if (attemptedPosterKeys.current.has(pKey)) return false;
+      return true;
+    });
+
+    if (missing.length === 0) return undefined;
+
+    let cancelled = false;
+
+    async function hydrateMissingPosters() {
+      for (const item of missing.slice(0, 16)) {
+        if (cancelled) break;
+        const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
+        attemptedPosterKeys.current.add(pKey);
+
+        try {
+          const params = new URLSearchParams({
+            poster: '1',
+            title: item.title,
+            category: item.category === 'series' ? 'series' : 'movie',
+          });
+          if (item.original_title) params.set('original_title', item.original_title);
+          if (item.id) params.set('id', item.id);
+
+          const res = await apiFetch(`/api/search?${params.toString()}`);
+          if (!cancelled && res?.cover_url) {
+            setPosterMap((prev) => {
+              const next = { ...prev, [pKey]: res.cover_url };
+              writePosterCache(next);
+              return next;
+            });
+          }
+        } catch {
+          // Si falla una carátula, conserva su portada degradada
+        }
+      }
+    }
+
+    hydrateMissingPosters();
+    return () => {
+      cancelled = true;
+    };
+  }, [combinedCatalog, loadingCatalog, posterMap]);
+
   const visibleCatalog = useMemo(() => {
     const q = normalizeTitleKey(searchQuery);
     return combinedCatalog.filter((item) => {
@@ -258,6 +344,12 @@ export default function CatalogView({
       return inTitle || inOrig || inGenres;
     });
   }, [combinedCatalog, filterType, searchQuery, roomItemByCatalogId]);
+
+  function getResolvedCover(item) {
+    const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
+    if (brokenPosters.has(pKey)) return null;
+    return getSafeHref(item.cover_url) || getSafeHref(posterMap[pKey]) || null;
+  }
 
   async function handleSearchSubmit(event) {
     event.preventDefault();
@@ -295,7 +387,7 @@ export default function CatalogView({
         setSearchInfo('No encontramos coincidencias exactas. Prueba con otro título o en inglés.');
       } else if (remote.length > 0) {
         setSearchInfo(
-          'Pulsa «+ Añadir al catálogo» en cualquier resultado para guardarlo en el catálogo general.'
+          'Pulsa «+ Peli al catálogo» o «+ Serie al catálogo» para guardarla con su portada.'
         );
       }
       if (onMoodChange) onMoodChange(remote.length + local.length > 0 ? 'excited' : 'calm');
@@ -315,7 +407,6 @@ export default function CatalogView({
     setFeedback(null);
 
     try {
-      // Caso 1: Ya está en global_catalog y queremos añadirlo a la sala activa
       if (item.id && item.isSavedInCatalog) {
         if (!activeRoom) {
           setFeedback({
@@ -347,7 +438,6 @@ export default function CatalogView({
         return;
       }
 
-      // Caso 2: Título nuevo (desde búsqueda externa o ficha destacada) -> Guardar en global_catalog y en sala si hay una activa
       let resolvedCatalog = null;
       let resolvedRoomItem = null;
 
@@ -450,7 +540,6 @@ export default function CatalogView({
         </div>
       </div>
 
-      {/* Buscador integrado en el catálogo */}
       <form className="auth-form" onSubmit={handleSearchSubmit}>
         <div className="search-bar">
           <input
@@ -500,7 +589,6 @@ export default function CatalogView({
         </div>
       )}
 
-      {/* Resultados externos listos para sumarse al catálogo */}
       {(remoteSearchResults.length > 0 || searchInfo) && (
         <div className="catalog-remote-box">
           <div className="category-group-label">¿NO ESTABA? SÚMALO AL CATÁLOGO</div>
@@ -545,7 +633,6 @@ export default function CatalogView({
         </div>
       )}
 
-      {/* Cuadrícula principal del catálogo */}
       {loadingCatalog && catalogItems.length === 0 ? (
         <p className="panel-subtitle">Cargando catálogo de películas y series…</p>
       ) : visibleCatalog.length === 0 ? (
@@ -568,7 +655,8 @@ export default function CatalogView({
               ? `cat:${item.id}`
               : `${item.source || 'wikidata'}:${item.external_id || item.title}`;
 
-            const safeCover = getSafeHref(item.cover_url);
+            const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
+            const safeCover = getResolvedCover(item);
             const metaLine = [
               item.year,
               item.category === 'series'
@@ -596,13 +684,24 @@ export default function CatalogView({
                     if (e.key === 'Enter' || e.key === ' ') setSelectedDetail(item);
                   }}
                 >
-                  {safeCover && (
+                  {safeCover ? (
                     <img
                       src={safeCover}
                       alt={item.title}
                       className="catalog-poster-img"
                       loading="lazy"
+                      onError={() => {
+                        setBrokenPosters((prev) => {
+                          const next = new Set(prev);
+                          next.add(pKey);
+                          return next;
+                        });
+                      }}
                     />
+                  ) : (
+                    <div className="catalog-poster-fallback" aria-hidden="true">
+                      <span>{item.title}</span>
+                    </div>
                   )}
                   <span className="catalog-type-badge">
                     {item.category === 'series' ? 'Serie' : 'Película'}
@@ -676,7 +775,6 @@ export default function CatalogView({
         </div>
       )}
 
-      {/* Modal de detalle de película / serie */}
       {selectedDetail && (
         <div
           className="modal-backdrop"
@@ -704,6 +802,14 @@ export default function CatalogView({
                 Cerrar
               </button>
             </div>
+
+            {getResolvedCover(selectedDetail) && (
+              <img
+                src={getResolvedCover(selectedDetail)}
+                alt={selectedDetail.title}
+                className="catalog-modal-poster"
+              />
+            )}
 
             {Array.isArray(selectedDetail.genres) && selectedDetail.genres.length > 0 && (
               <div className="filter-pills">

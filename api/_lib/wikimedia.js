@@ -53,11 +53,11 @@ export function stripHtml(text) {
   if (typeof text !== 'string') return '';
   return text
     .replace(/<[^>]*>/g, ' ')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+    .replace(/"/g, '"')
+    .replace(/&/g, '&')
+    .replace(/�?39;/g, "'")
+    .replace(/</g, '<')
+    .replace(/>/g, '>')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -98,32 +98,31 @@ async function fetchJson(url, retries = 2) {
   });
 }
 
-// Mapa rápido de tipos de Wikidata (propiedad P31) a nuestras categorías
 const P31_CATEGORY_MAP = {
-  Q11424: 'movie',       // película
-  Q202866: 'movie',      // película de animación
-  Q24869: 'movie',       // largometraje
-  Q229390: 'movie',      // película 3D
-  Q5398426: 'series',    // serie de televisión
-  Q117467246: 'series',  // serie animada
-  Q63952888: 'series',   // serie de anime
-  Q1259759: 'series',    // miniserie
-  Q7889: 'videogame',    // videojuego
-  Q7058673: 'videogame', // videojuego multijugador
-  Q131436: 'boardgame',  // juego de mesa
-  Q571: 'book',          // libro
-  Q7725634: 'book',      // obra literaria
-  Q1004: 'book',         // cómic
-  Q21198342: 'book',     // manga
-  Q24634210: 'book',     // podcast
-  Q482994: 'music',      // álbum
-  Q134556: 'music',      // sencillo
-  Q208569: 'music',      // álbum de estudio
-  Q11707: 'food',        // restaurante
-  Q515: 'travel',        // ciudad
-  Q3957: 'travel',       // localidad
-  Q570116: 'travel',     // atracción turística
-  Q6256: 'travel',       // país
+  Q11424: 'movie',
+  Q202866: 'movie',
+  Q24869: 'movie',
+  Q229390: 'movie',
+  Q5398426: 'series',
+  Q117467246: 'series',
+  Q63952888: 'series',
+  Q1259759: 'series',
+  Q7889: 'videogame',
+  Q7058673: 'videogame',
+  Q131436: 'boardgame',
+  Q571: 'book',
+  Q7725634: 'book',
+  Q1004: 'book',
+  Q21198342: 'book',
+  Q24634210: 'book',
+  Q482994: 'music',
+  Q134556: 'music',
+  Q208569: 'music',
+  Q11707: 'food',
+  Q515: 'travel',
+  Q3957: 'travel',
+  Q570116: 'travel',
+  Q6256: 'travel',
 };
 
 function detectCategory(p31Ids, preferredCategory) {
@@ -166,8 +165,8 @@ function getDurationMinutes(claims) {
 
   const unit = val?.unit || '';
   let minutes = amount;
-  if (unit.endsWith('/Q11574')) minutes = amount / 60;      // segundos
-  else if (unit.endsWith('/Q25235')) minutes = amount * 60; // horas
+  if (unit.endsWith('/Q11574')) minutes = amount / 60;
+  else if (unit.endsWith('/Q25235')) minutes = amount * 60;
 
   const rounded = Math.round(minutes);
   return rounded >= 1 && rounded <= 10000 ? rounded : null;
@@ -179,6 +178,46 @@ function getPositiveIntClaim(claims, prop) {
   if (!num || Number.isNaN(num) || num <= 0) return null;
   const rounded = Math.round(num);
   return rounded <= 10000 ? rounded : null;
+}
+
+export async function fetchPosterFallback(title, originalTitle = '', category = 'movie') {
+  const candidates = [...new Set([originalTitle, title].map((t) => String(t || '').trim()).filter(Boolean))];
+  if (candidates.length === 0) return null;
+
+  for (const candidate of candidates) {
+    if (category === 'series') {
+      try {
+        const tvData = await fetchJson(
+          `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(candidate)}`,
+          0
+        );
+        const tvImg = tvData?.image?.original || tvData?.image?.medium;
+        if (typeof tvImg === 'string' && tvImg.startsWith('https://')) {
+          return tvImg;
+        }
+      } catch {
+        // Seguimos con el siguiente proveedor
+      }
+    }
+
+    try {
+      const entity = category === 'series' ? 'tvSeason' : 'movie';
+      const media = category === 'series' ? 'tvShow' : 'movie';
+      const itunesUrl =
+        `https://itunes.apple.com/search?term=${encodeURIComponent(candidate)}` +
+        `&media=${media}&entity=${entity}&limit=3`;
+      const itunesData = await fetchJson(itunesUrl, 0);
+      const firstWithArt = (itunesData?.results || []).find((r) => r?.artworkUrl100);
+      if (firstWithArt?.artworkUrl100) {
+        const hiRes = String(firstWithArt.artworkUrl100).replace('100x100bb', '600x900bb');
+        if (hiRes.startsWith('https://')) return hiRes;
+      }
+    } catch {
+      // Seguimos con el siguiente candidato
+    }
+  }
+
+  return null;
 }
 
 export async function searchWikidata(query, limit = 8) {
@@ -246,11 +285,13 @@ async function getWikipediaSummary(pageTitle) {
   try {
     const data = await fetchJson(url, 1);
     if (!data) return null;
+    const thumb = data.originalimage?.source || data.thumbnail?.source || null;
     return {
       title: sanitizeText(data.title || pageTitle, 160),
       extract: sanitizeText(data.extract || '', 700),
       wiki_url: data.content_urls?.desktop?.page || `https://es.wikipedia.org/wiki/${slug}`,
       wikibase_item: data.wikibase_item || null,
+      thumbnail: typeof thumb === 'string' && thumb.startsWith('https://') ? thumb : null,
     };
   } catch {
     return null;
@@ -281,7 +322,6 @@ async function getCommonsImageInfo(fileName) {
     );
     const lowerLicense = license.toLowerCase();
 
-    // Descartamos imágenes sin licencia clara o no libres
     if (!license || lowerLicense.includes('fair use') || lowerLicense.includes('non-free')) {
       return null;
     }
@@ -333,11 +373,17 @@ export async function resolveFromWikidata(qid, preferredCategory) {
   const title = sanitizeText(esTitle || wikiSummary?.title || p1476Title || enTitle || qid, 160);
   const originalTitle = sanitizeText(p1476Title || enTitle || '', 160) || null;
   const descriptionFallback = sanitizeText(entity.descriptions?.es?.value || '', 300) || null;
+  const category = detectCategory(p31Ids, preferredCategory);
+
+  let coverUrl = commonsImg?.url || wikiSummary?.thumbnail || null;
+  if (!coverUrl && (category === 'movie' || category === 'series')) {
+    coverUrl = await fetchPosterFallback(title, originalTitle, category);
+  }
 
   return {
     source: 'wikidata',
     external_id: qid,
-    category: detectCategory(p31Ids, preferredCategory),
+    category,
     title,
     original_title: originalTitle,
     year: getYearFromClaims(claims),
@@ -348,7 +394,7 @@ export async function resolveFromWikidata(qid, preferredCategory) {
     genres: genreIds.map((id) => labelsMap[id]).filter(Boolean),
     tags: [],
     cover_type: commonsImg ? 'commons' : 'generated',
-    cover_url: commonsImg ? commonsImg.url : null,
+    cover_url: coverUrl,
     cover_author: commonsImg ? commonsImg.author : null,
     cover_license: commonsImg ? commonsImg.license : null,
     wiki_url: wikiSummary?.wiki_url || `https://www.wikidata.org/wiki/${qid}`,
@@ -367,15 +413,22 @@ export async function resolveFromWikipedia(pageTitle, preferredCategory) {
     throw err;
   }
 
-  // Si la página tiene ficha en Wikidata, usamos Wikidata para no crear duplicados
   if (summary.wikibase_item && /^Q\d+$/.test(summary.wikibase_item)) {
     return resolveFromWikidata(summary.wikibase_item, preferredCategory);
+  }
+
+  const category =
+    preferredCategory && ALL_CATEGORIES.has(preferredCategory) ? preferredCategory : 'plan';
+
+  let coverUrl = summary.thumbnail || null;
+  if (!coverUrl && (category === 'movie' || category === 'series')) {
+    coverUrl = await fetchPosterFallback(summary.title, '', category);
   }
 
   return {
     source: 'wikipedia',
     external_id: summary.title,
-    category: preferredCategory && ALL_CATEGORIES.has(preferredCategory) ? preferredCategory : 'plan',
+    category,
     title: summary.title,
     original_title: null,
     year: null,
@@ -386,7 +439,7 @@ export async function resolveFromWikipedia(pageTitle, preferredCategory) {
     genres: [],
     tags: [],
     cover_type: 'generated',
-    cover_url: null,
+    cover_url: coverUrl,
     cover_author: null,
     cover_license: null,
     wiki_url: summary.wiki_url,

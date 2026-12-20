@@ -1,5 +1,9 @@
 import { ALL_CATEGORIES, requireUser, sanitizeText } from './_lib/supabase.js';
-import { searchWikidata, searchWikipedia } from './_lib/wikimedia.js';
+import {
+  fetchPosterFallback,
+  searchWikidata,
+  searchWikipedia,
+} from './_lib/wikimedia.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -10,12 +14,42 @@ export default async function handler(req, res) {
   if (!auth) return;
 
   const browse = req.query.browse === '1' || req.query.browse === 'true';
+  const posterMode = req.query.poster === '1' || req.query.poster === 'true';
   const rawCategory = String(req.query.category || '').trim();
   const category = ALL_CATEGORIES.has(rawCategory) ? rawCategory : null;
 
+  if (posterMode) {
+    const title = sanitizeText(String(req.query.title || ''), 160);
+    const originalTitle = sanitizeText(String(req.query.original_title || ''), 160);
+    const catalogId = sanitizeText(String(req.query.id || ''), 80);
+
+    if (!title) {
+      return res.status(400).json({ ok: false, error: 'MISSING_TITLE' });
+    }
+
+    const coverUrl = await fetchPosterFallback(
+      title,
+      originalTitle,
+      category === 'series' ? 'series' : 'movie'
+    );
+
+    if (coverUrl && catalogId) {
+      await auth.supabase
+        .from('global_catalog')
+        .update({ cover_url: coverUrl })
+        .eq('id', catalogId)
+        .is('cover_url', null);
+    }
+
+    return res.status(200).json({
+      ok: true,
+      cover_url: coverUrl || null,
+    });
+  }
+
   if (browse) {
     try {
-      let query = auth.supabase
+      const query = auth.supabase
         .from('global_catalog')
         .select(
           'id, source, external_id, category, title, original_title, year, duration_minutes, seasons, episodes, synopsis, genres, tags, cover_type, cover_url, cover_author, cover_license, wiki_url, metadata, created_at'

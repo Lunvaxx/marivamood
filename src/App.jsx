@@ -37,7 +37,6 @@ import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
 const MAIN_TABS = [
-  { id: 'catalog', label: 'Catálogo' },
   { id: 'rooms', label: 'Salas y Listas' },
   { id: 'slime', label: 'Slime y Tienda' },
   { id: 'stats', label: 'Estadísticas' },
@@ -696,9 +695,9 @@ export default function App() {
           <div className="brand-group">
             <button
               type="button"
-              className="brand-home-btn"
+              className={`brand-home-btn ${activeView === 'catalog' ? 'is-active' : ''}`}
               onClick={() => setActiveView('catalog')}
-              title="Ir al Catálogo"
+              title="Inicio · Catálogo de Películas y Series"
             >
               <span className="brand-dot" />
               <span className="brand-title">Mariva Mood</span>
