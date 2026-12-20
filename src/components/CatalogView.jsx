@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { apiFetch } from '../lib/api.js';
 import { getSafeHref } from '../lib/categories.js';
 import { supabase } from '../lib/supabase.js';
 
 const POSTER_CACHE_KEY = 'marivamood_poster_cache_v3';
+const ITEMS_PER_PAGE = 12;
 
 const FEATURED_STARTERS = [
   {
@@ -196,6 +198,22 @@ function normalizeTitleKey(title) {
     .trim();
 }
 
+function getVisiblePageNumbers(current, total) {
+  if (total <= 7) {
+    return Array.from({ length: total }, (_, i) => i + 1);
+  }
+  const pages = new Set([1, total, current - 1, current, current + 1]);
+  const sorted = [...pages].filter((p) => p >= 1 && p <= total).sort((a, b) => a - b);
+  const result = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) {
+      result.push('...');
+    }
+    result.push(sorted[i]);
+  }
+  return result;
+}
+
 function readPosterCache() {
   try {
     const raw = localStorage.getItem(POSTER_CACHE_KEY);
@@ -223,6 +241,7 @@ export default function CatalogView({
   onNavigate,
   onMoodChange,
 }) {
+  const catalogTopRef = useRef(null);
   const [catalogItems, setCatalogItems] = useState([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [posterMap, setPosterMap] = useState(() => readPosterCache());
@@ -231,6 +250,8 @@ export default function CatalogView({
 
   const [filterType, setFilterType] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [remoteSearchResults, setRemoteSearchResults] = useState([]);
   const [searchInfo, setSearchInfo] = useState('');
@@ -292,10 +313,39 @@ export default function CatalogView({
     return merged;
   }, [catalogItems]);
 
+  const visibleCatalog = useMemo(() => {
+    const q = normalizeTitleKey(searchQuery);
+    return combinedCatalog.filter((item) => {
+      if (filterType === 'movie' && item.category !== 'movie') return false;
+      if (filterType === 'series' && item.category !== 'series') return false;
+
+      const inRoom =
+        (item.id && roomItemByCatalogId.has(item.id)) ||
+        roomItemByCatalogId.has(`title:${normalizeTitleKey(item.title)}`);
+      if (filterType === 'in_room' && !inRoom) return false;
+
+      if (!q) return true;
+      const inTitle = normalizeTitleKey(item.title).includes(q);
+      const inOrig = normalizeTitleKey(item.original_title || '').includes(q);
+      const inGenres = Array.isArray(item.genres)
+        ? item.genres.some((g) => normalizeTitleKey(g).includes(q))
+        : false;
+      return inTitle || inOrig || inGenres;
+    });
+  }, [combinedCatalog, filterType, searchQuery, roomItemByCatalogId]);
+
+  const totalPages = Math.max(1, Math.ceil(visibleCatalog.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+
+  const paginatedCatalog = useMemo(() => {
+    const start = (safePage - 1) * ITEMS_PER_PAGE;
+    return visibleCatalog.slice(start, start + ITEMS_PER_PAGE);
+  }, [visibleCatalog, safePage]);
+
   useEffect(() => {
     if (loadingCatalog) return undefined;
 
-    const missing = combinedCatalog.filter((item) => {
+    const missing = paginatedCatalog.filter((item) => {
       const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
       if (getSafeHref(item.cover_url)) return false;
       if (posterMap[pKey]) return false;
@@ -308,7 +358,7 @@ export default function CatalogView({
     let cancelled = false;
 
     async function hydrateMissingPosters() {
-      for (const item of missing.slice(0, 16)) {
+      for (const item of missing) {
         if (cancelled) break;
         const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
         attemptedPosterKeys.current.add(pKey);
@@ -340,28 +390,15 @@ export default function CatalogView({
     return () => {
       cancelled = true;
     };
-  }, [combinedCatalog, loadingCatalog, posterMap]);
+  }, [paginatedCatalog, loadingCatalog, posterMap]);
 
-  const visibleCatalog = useMemo(() => {
-    const q = normalizeTitleKey(searchQuery);
-    return combinedCatalog.filter((item) => {
-      if (filterType === 'movie' && item.category !== 'movie') return false;
-      if (filterType === 'series' && item.category !== 'series') return false;
-
-      const inRoom =
-        (item.id && roomItemByCatalogId.has(item.id)) ||
-        roomItemByCatalogId.has(`title:${normalizeTitleKey(item.title)}`);
-      if (filterType === 'in_room' && !inRoom) return false;
-
-      if (!q) return true;
-      const inTitle = normalizeTitleKey(item.title).includes(q);
-      const inOrig = normalizeTitleKey(item.original_title || '').includes(q);
-      const inGenres = Array.isArray(item.genres)
-        ? item.genres.some((g) => normalizeTitleKey(g).includes(q))
-        : false;
-      return inTitle || inOrig || inGenres;
-    });
-  }, [combinedCatalog, filterType, searchQuery, roomItemByCatalogId]);
+  function goToPage(nextPage) {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    setCurrentPage(clamped);
+    if (catalogTopRef.current) {
+      catalogTopRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
 
   function getResolvedCover(item) {
     const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
@@ -463,9 +500,10 @@ export default function CatalogView({
         (file.name.split('.').pop() || 'jpg')
           .toLowerCase()
           .replace(/[^a-z0-9]/g, '') || 'jpg';
-      const slug = normalizeTitleKey(posterEditorItem.title)
-        .replace(/[^a-z0-9]+/g, '-')
-        .slice(0, 32) || 'poster';
+      const slug =
+        normalizeTitleKey(posterEditorItem.title)
+          .replace(/[^a-z0-9]+/g, '-')
+          .slice(0, 32) || 'poster';
       const filePath = `catalog-posters/${slug}-${Date.now()}.${ext}`;
 
       const { error: uploadErr } = await supabase.storage
@@ -610,6 +648,7 @@ export default function CatalogView({
           resolvedCatalog,
           ...prev.filter((entry) => entry.id !== resolvedCatalog.id),
         ]);
+        setCurrentPage(1);
       }
 
       setRemoteSearchResults((prev) =>
@@ -638,13 +677,13 @@ export default function CatalogView({
   }
 
   return (
-    <section className="liquid-card panel-card">
+    <section ref={catalogTopRef} className="liquid-card panel-card">
       <div className="panel-header-row">
         <div>
           <h2 className="panel-title">Catálogo de Películas y Series</h2>
           <p className="panel-subtitle">
-            Explora los títulos disponibles o busca cualquier película o serie que falte para
-            sumarla al catálogo y a tu sala.
+            Explora los {visibleCatalog.length} títulos disponibles o busca cualquier película o
+            serie para sumarla al catálogo y a tu sala.
           </p>
         </div>
 
@@ -683,6 +722,7 @@ export default function CatalogView({
             value={searchQuery}
             onChange={(e) => {
               setSearchQuery(e.target.value);
+              setCurrentPage(1);
               if (!e.target.value.trim()) {
                 setRemoteSearchResults([]);
                 setSearchInfo('');
@@ -709,7 +749,10 @@ export default function CatalogView({
               key={tab.id}
               type="button"
               className={`chip chip-btn ${filterType === tab.id ? 'is-active' : ''}`}
-              onClick={() => setFilterType(tab.id)}
+              onClick={() => {
+                setFilterType(tab.id);
+                setCurrentPage(1);
+              }}
             >
               {tab.label}
             </button>
@@ -769,7 +812,7 @@ export default function CatalogView({
 
       {loadingCatalog && catalogItems.length === 0 ? (
         <p className="panel-subtitle">Cargando catálogo de películas y series…</p>
-      ) : visibleCatalog.length === 0 ? (
+      ) : paginatedCatalog.length === 0 ? (
         <div className="custom-list-box">
           <div className="search-result-title">No hay títulos en esta vista</div>
           <p className="panel-subtitle">
@@ -778,370 +821,418 @@ export default function CatalogView({
           </p>
         </div>
       ) : (
-        <div className="catalog-grid">
-          {visibleCatalog.map((item, idx) => {
-            const roomEntry =
-              (item.id && roomItemByCatalogId.get(item.id)) ||
-              roomItemByCatalogId.get(`title:${normalizeTitleKey(item.title)}`) ||
-              null;
+        <>
+          <div className="catalog-grid">
+            {paginatedCatalog.map((item, idx) => {
+              const roomEntry =
+                (item.id && roomItemByCatalogId.get(item.id)) ||
+                roomItemByCatalogId.get(`title:${normalizeTitleKey(item.title)}`) ||
+                null;
 
-            const key = item.id
-              ? `cat:${item.id}`
-              : `${item.source || 'wikidata'}:${item.external_id || item.title}`;
+              const key = item.id
+                ? `cat:${item.id}`
+                : `${item.source || 'wikidata'}:${item.external_id || item.title}`;
 
-            const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
-            const safeCover = getResolvedCover(item);
-            const metaLine = [
-              item.year,
-              item.category === 'series'
-                ? item.seasons
-                  ? `${item.seasons} temp.`
-                  : 'Serie'
-                : item.duration_minutes
-                  ? `${item.duration_minutes} min`
-                  : 'Película',
-            ]
-              .filter(Boolean)
-              .join(' · ');
+              const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
+              const safeCover = getResolvedCover(item);
+              const metaLine = [
+                item.year,
+                item.category === 'series'
+                  ? item.seasons
+                    ? `${item.seasons} temp.`
+                    : 'Serie'
+                  : item.duration_minutes
+                    ? `${item.duration_minutes} min`
+                    : 'Película',
+              ]
+                .filter(Boolean)
+                .join(' · ');
 
-            return (
-              <article key={key} className="catalog-card">
-                <div
-                  className="catalog-poster"
-                  style={{
-                    background: item.accent || getCardGradient(item.title, idx),
-                  }}
-                  onClick={() => setSelectedDetail(item)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') setSelectedDetail(item);
-                  }}
-                >
-                  {safeCover ? (
-                    <img
-                      src={safeCover}
-                      alt={item.title}
-                      className="catalog-poster-img"
-                      loading="lazy"
-                      onError={() => {
-                        setBrokenPosters((prev) => {
-                          const next = new Set(prev);
-                          next.add(pKey);
-                          return next;
-                        });
-                      }}
-                    />
-                  ) : (
-                    <div className="catalog-poster-art" aria-hidden="true">
-                      <div className="catalog-poster-frame">
-                        <div className="catalog-poster-emblem">
-                          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                            <rect
-                              x="3"
-                              y="5"
-                              width="18"
-                              height="14"
-                              rx="2.5"
-                              stroke="currentColor"
-                              strokeWidth="1.6"
-                            />
-                            <path
-                              d="M7 5V19M17 5V19M3 9.5H7M17 9.5H21M3 14.5H7M17 14.5H21"
-                              stroke="currentColor"
-                              strokeWidth="1.5"
-                            />
-                          </svg>
-                        </div>
-                        <span className="catalog-poster-monogram">
-                          {getPosterMonogram(item.title)}
-                        </span>
-                        <span className="catalog-poster-stamp">
-                          {item.year || (item.category === 'series' ? 'SERIE' : 'CINE')}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  <span className="catalog-type-badge">
-                    {item.category === 'series' ? 'Serie' : 'Película'}
-                  </span>
-
-                  {roomEntry && (
-                    <span className="catalog-room-badge">
-                      {roomEntry.status === 'completed' ? 'Vista ✓' : 'En tu sala ✓'}
-                    </span>
-                  )}
-
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      className="catalog-admin-btn"
-                      title="Cambiar portada (Admin)"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openPosterEditor(item);
-                      }}
-                    >
-                      Portada
-                    </button>
-                  )}
-                </div>
-
-                <div className="catalog-card-body">
-                  <h3
-                    className="catalog-card-title"
+              return (
+                <article key={key} className="catalog-card">
+                  <div
+                    className={`catalog-poster ${safeCover ? 'has-cover' : ''}`}
+                    style={{
+                      background: item.accent || getCardGradient(item.title, idx),
+                    }}
                     onClick={() => setSelectedDetail(item)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') setSelectedDetail(item);
+                    }}
                   >
-                    {item.title}
-                  </h3>
-                  <div className="catalog-card-meta">{metaLine}</div>
+                    {safeCover ? (
+                      <img
+                        src={safeCover}
+                        alt={item.title}
+                        className="catalog-poster-img"
+                        loading="lazy"
+                        onError={() => {
+                          setBrokenPosters((prev) => {
+                            const next = new Set(prev);
+                            next.add(pKey);
+                            return next;
+                          });
+                        }}
+                      />
+                    ) : (
+                      <div className="catalog-poster-art" aria-hidden="true">
+                        <div className="catalog-poster-frame">
+                          <div className="catalog-poster-emblem">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                              <rect
+                                x="3"
+                                y="5"
+                                width="18"
+                                height="14"
+                                rx="2.5"
+                                stroke="currentColor"
+                                strokeWidth="1.6"
+                              />
+                              <path
+                                d="M7 5V19M17 5V19M3 9.5H7M17 9.5H21M3 14.5H7M17 14.5H21"
+                                stroke="currentColor"
+                                strokeWidth="1.5"
+                              />
+                            </svg>
+                          </div>
+                          <span className="catalog-poster-monogram">
+                            {getPosterMonogram(item.title)}
+                          </span>
+                          <span className="catalog-poster-stamp">
+                            {item.year || (item.category === 'series' ? 'SERIE' : 'CINE')}
+                          </span>
+                        </div>
+                      </div>
+                    )}
 
-                  {Array.isArray(item.genres) && item.genres.length > 0 && (
-                    <div className="catalog-genres-row">
-                      {item.genres.slice(0, 2).map((g) => (
-                        <span key={g} className="catalog-genre-pill">
-                          {g}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                    <span className="catalog-type-badge">
+                      {item.category === 'series' ? 'Serie' : 'Película'}
+                    </span>
 
-                  <p className="catalog-card-synopsis">
-                    {item.synopsis || 'Ficha disponible en el catálogo compartido.'}
-                  </p>
+                    {roomEntry && (
+                      <span className="catalog-room-badge">
+                        {roomEntry.status === 'completed' ? 'Vista ✓' : 'En tu sala ✓'}
+                      </span>
+                    )}
 
-                  <div className="catalog-card-actions">
-                    {roomEntry ? (
+                    {isAdmin && (
                       <button
                         type="button"
-                        className="mini-btn is-equipped-btn"
-                        onClick={() => onNavigate('rooms')}
+                        className="catalog-admin-btn"
+                        title="Cambiar portada (Admin)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openPosterEditor(item);
+                        }}
                       >
-                        Ver en mi sala
+                        Portada
                       </button>
-                    ) : (
+                    )}
+                  </div>
+
+                  <div className="catalog-card-body">
+                    <h3
+                      className="catalog-card-title"
+                      onClick={() => setSelectedDetail(item)}
+                    >
+                      {item.title}
+                    </h3>
+                    <div className="catalog-card-meta">{metaLine}</div>
+
+                    {Array.isArray(item.genres) && item.genres.length > 0 && (
+                      <div className="catalog-genres-row">
+                        {item.genres.slice(0, 2).map((g) => (
+                          <span key={g} className="catalog-genre-pill">
+                            {g}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <p className="catalog-card-synopsis">
+                      {item.synopsis || 'Ficha disponible en el catálogo compartido.'}
+                    </p>
+
+                    <div className="catalog-card-actions">
+                      {roomEntry ? (
+                        <button
+                          type="button"
+                          className="mini-btn is-equipped-btn"
+                          onClick={() => onNavigate('rooms')}
+                        >
+                          Ver en mi sala
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          disabled={busyKey === key}
+                          onClick={() => handleAddCatalogOrRoom(item)}
+                        >
+                          {busyKey === key
+                            ? 'Añadiendo…'
+                            : item.isSavedInCatalog
+                              ? '+ A mi sala'
+                              : '+ Añadir al catálogo'}
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         className="mini-btn"
-                        disabled={busyKey === key}
-                        onClick={() => handleAddCatalogOrRoom(item)}
+                        onClick={() => setSelectedDetail(item)}
                       >
-                        {busyKey === key
-                          ? 'Añadiendo…'
-                          : item.isSavedInCatalog
-                            ? '+ A mi sala'
-                            : '+ Añadir al catálogo'}
+                        Ficha
                       </button>
-                    )}
-
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      onClick={() => setSelectedDetail(item)}
-                    >
-                      Ficha
-                    </button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
+                </article>
+              );
+            })}
+          </div>
 
-      {/* Modal de detalle de película / serie */}
-      {selectedDetail && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setSelectedDetail(null)}
-        >
-          <div
-            className="liquid-card modal-card"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="panel-header-row">
-              <div>
-                <div className="hero-eyebrow">
-                  {selectedDetail.category === 'series' ? 'Serie' : 'Película'}
-                  {selectedDetail.year ? ` · ${selectedDetail.year}` : ''}
-                </div>
-                <h3 className="panel-title">{selectedDetail.title}</h3>
-              </div>
+          {totalPages > 1 && (
+            <nav className="catalog-pagination" aria-label="Paginación del catálogo">
               <button
                 type="button"
                 className="mini-btn"
-                onClick={() => setSelectedDetail(null)}
+                disabled={safePage <= 1}
+                onClick={() => goToPage(safePage - 1)}
               >
-                Cerrar
+                ← Anterior
               </button>
-            </div>
 
-            {getResolvedCover(selectedDetail) && (
-              <img
-                src={getResolvedCover(selectedDetail)}
-                alt={selectedDetail.title}
-                className="catalog-modal-poster"
-              />
-            )}
-
-            {Array.isArray(selectedDetail.genres) && selectedDetail.genres.length > 0 && (
-              <div className="filter-pills">
-                {selectedDetail.genres.map((g) => (
-                  <span key={g} className="chip">
-                    {g}
-                  </span>
-                ))}
+              <div className="catalog-page-numbers">
+                {getVisiblePageNumbers(safePage, totalPages).map((entry, idx) =>
+                  entry === '...' ? (
+                    <span key={`dots-${idx}`} className="catalog-page-dots">
+                      …
+                    </span>
+                  ) : (
+                    <button
+                      key={entry}
+                      type="button"
+                      className={`mini-btn catalog-page-btn ${safePage === entry ? 'is-equipped-btn' : ''}`}
+                      onClick={() => goToPage(entry)}
+                    >
+                      {entry}
+                    </button>
+                  )
+                )}
               </div>
-            )}
 
-            <p className="hero-copy">
-              {selectedDetail.synopsis || 'Sin sinopsis disponible todavía.'}
-            </p>
-
-            <div className="hero-actions">
               <button
                 type="button"
-                className="btn-primary"
-                onClick={() => {
-                  const target = selectedDetail;
-                  setSelectedDetail(null);
-                  handleAddCatalogOrRoom(target);
-                }}
+                className="mini-btn"
+                disabled={safePage >= totalPages}
+                onClick={() => goToPage(safePage + 1)}
               >
-                {activeRoom
-                  ? `Guardar en «${activeRoom.name}»`
-                  : 'Guardar en el catálogo'}
+                Siguiente →
               </button>
+            </nav>
+          )}
+        </>
+      )}
 
-              {isAdmin && (
+      {/* Modal flotante de detalle (Ficha) */}
+      {selectedDetail &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setSelectedDetail(null)}
+          >
+            <div
+              className="liquid-card modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="panel-header-row">
+                <div>
+                  <div className="hero-eyebrow">
+                    {selectedDetail.category === 'series' ? 'Serie' : 'Película'}
+                    {selectedDetail.year ? ` · ${selectedDetail.year}` : ''}
+                  </div>
+                  <h3 className="panel-title">{selectedDetail.title}</h3>
+                </div>
                 <button
                   type="button"
-                  className="btn-secondary"
-                  onClick={() => {
-                    const target = selectedDetail;
-                    setSelectedDetail(null);
-                    openPosterEditor(target);
-                  }}
+                  className="mini-btn"
+                  onClick={() => setSelectedDetail(null)}
                 >
-                  Cambiar portada
+                  Cerrar
                 </button>
+              </div>
+
+              {getResolvedCover(selectedDetail) && (
+                <img
+                  src={getResolvedCover(selectedDetail)}
+                  alt={selectedDetail.title}
+                  className="catalog-modal-poster"
+                />
               )}
 
-              {getSafeHref(selectedDetail.wiki_url) && (
-                <a
-                  className="btn-secondary"
-                  href={getSafeHref(selectedDetail.wiki_url)}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Ver ficha externa
-                </a>
+              {Array.isArray(selectedDetail.genres) && selectedDetail.genres.length > 0 && (
+                <div className="filter-pills">
+                  {selectedDetail.genres.map((g) => (
+                    <span key={g} className="chip">
+                      {g}
+                    </span>
+                  ))}
+                </div>
               )}
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* Modal exclusivo de administrador para subir o pegar portada */}
-      {isAdmin && posterEditorItem && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !savingPoster && setPosterEditorItem(null)}
-        >
-          <div
-            className="liquid-card modal-card"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="panel-header-row">
-              <div>
-                <div className="hero-eyebrow">Administrador · Portada</div>
-                <h3 className="panel-title">{posterEditorItem.title}</h3>
-              </div>
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={savingPoster}
-                onClick={() => setPosterEditorItem(null)}
-              >
-                Cerrar
-              </button>
-            </div>
-
-            {posterError && (
-              <div className="form-alert is-error" role="status">
-                {posterError}
-              </div>
-            )}
-
-            <div className="custom-list-box">
-              <div className="search-result-title">Opción 1 · Subir foto desde tu dispositivo</div>
-              <p className="panel-subtitle">
-                Sube un póster en JPG, PNG o WebP (máx. 4 MB). Quedará guardado en el catálogo
-                para todos.
+              <p className="hero-copy">
+                {selectedDetail.synopsis || 'Sin sinopsis disponible todavía.'}
               </p>
-              <label className="btn-primary avatar-upload-label">
-                {savingPoster ? 'Subiendo imagen…' : 'Elegir imagen y guardar'}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
-                  hidden
-                  disabled={savingPoster}
-                  onChange={handleAdminPosterFileUpload}
-                />
-              </label>
-            </div>
-
-            <form
-              className="auth-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                persistAdminCover(posterEditorItem, posterUrlInput.trim());
-              }}
-            >
-              <div className="field-group">
-                <label className="field-label" htmlFor="admin-poster-url">
-                  Opción 2 · Pegar enlace directo de imagen (https://…)
-                </label>
-                <input
-                  id="admin-poster-url"
-                  type="url"
-                  className="field-input"
-                  placeholder="https://ejemplo.com/poster.jpg"
-                  value={posterUrlInput}
-                  onChange={(e) => setPosterUrlInput(e.target.value)}
-                  disabled={savingPoster}
-                />
-              </div>
 
               <div className="hero-actions">
                 <button
-                  type="submit"
+                  type="button"
                   className="btn-primary"
-                  disabled={savingPoster || !posterUrlInput.trim()}
+                  onClick={() => {
+                    const target = selectedDetail;
+                    setSelectedDetail(null);
+                    handleAddCatalogOrRoom(target);
+                  }}
                 >
-                  {savingPoster ? 'Guardando…' : 'Guardar enlace'}
+                  {activeRoom
+                    ? `Guardar en «${activeRoom.name}»`
+                    : 'Guardar en el catálogo'}
                 </button>
 
-                {getResolvedCover(posterEditorItem) && (
+                {isAdmin && (
                   <button
                     type="button"
                     className="btn-secondary"
-                    disabled={savingPoster}
-                    onClick={() => persistAdminCover(posterEditorItem, '')}
+                    onClick={() => {
+                      const target = selectedDetail;
+                      setSelectedDetail(null);
+                      openPosterEditor(target);
+                    }}
                   >
-                    Quitar portada
+                    Cambiar portada
                   </button>
                 )}
+
+                {getSafeHref(selectedDetail.wiki_url) && (
+                  <a
+                    className="btn-secondary"
+                    href={getSafeHref(selectedDetail.wiki_url)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Ver ficha externa
+                  </a>
+                )}
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Modal flotante exclusivo de administrador para subir o pegar portada */}
+      {isAdmin &&
+        posterEditorItem &&
+        createPortal(
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            onClick={() => !savingPoster && setPosterEditorItem(null)}
+          >
+            <div
+              className="liquid-card modal-card"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="panel-header-row">
+                <div>
+                  <div className="hero-eyebrow">Administrador · Portada</div>
+                  <h3 className="panel-title">{posterEditorItem.title}</h3>
+                </div>
+                <button
+                  type="button"
+                  className="mini-btn"
+                  disabled={savingPoster}
+                  onClick={() => setPosterEditorItem(null)}
+                >
+                  Cerrar
+                </button>
+              </div>
+
+              {posterError && (
+                <div className="form-alert is-error" role="status">
+                  {posterError}
+                </div>
+              )}
+
+              <div className="custom-list-box poster-upload-box">
+                <div className="search-result-title">Opción 1 · Subir foto desde tu dispositivo</div>
+                <p className="panel-subtitle">
+                  Sube un póster en JPG, PNG o WebP (máx. 4 MB). Quedará guardado en el catálogo
+                  para todos.
+                </p>
+                <label className="btn-primary avatar-upload-label">
+                  {savingPoster ? 'Subiendo imagen…' : 'Elegir imagen y guardar'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    hidden
+                    disabled={savingPoster}
+                    onChange={handleAdminPosterFileUpload}
+                  />
+                </label>
+              </div>
+
+              <form
+                className="auth-form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  persistAdminCover(posterEditorItem, posterUrlInput.trim());
+                }}
+              >
+                <div className="field-group">
+                  <label className="field-label" htmlFor="admin-poster-url">
+                    Opción 2 · Pegar enlace directo de imagen (https://…)
+                  </label>
+                  <input
+                    id="admin-poster-url"
+                    type="url"
+                    className="field-input"
+                    placeholder="https://ejemplo.com/poster.jpg"
+                    value={posterUrlInput}
+                    onChange={(e) => setPosterUrlInput(e.target.value)}
+                    disabled={savingPoster}
+                  />
+                </div>
+
+                <div className="hero-actions">
+                  <button
+                    type="submit"
+                    className="btn-primary"
+                    disabled={savingPoster || !posterUrlInput.trim()}
+                  >
+                    {savingPoster ? 'Guardando…' : 'Guardar enlace'}
+                  </button>
+
+                  {getResolvedCover(posterEditorItem) && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={savingPoster}
+                      onClick={() => persistAdminCover(posterEditorItem, '')}
+                    >
+                      Quitar portada
+                    </button>
+                  )}
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }
