@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminPanel from './components/AdminPanel.jsx';
 import AiSlimeDock from './components/AiSlimeDock.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CabinScene from './components/CabinScene.jsx';
 import CatalogView from './components/CatalogView.jsx';
+import InstallAppModal from './components/InstallAppModal.jsx';
 import QuickDeciderModal from './components/QuickDeciderModal.jsx';
 import RoamingSlime from './components/RoamingSlime.jsx';
 import RoomHubCard from './components/RoomHubCard.jsx';
@@ -82,6 +83,11 @@ export default function App() {
   const [spentCoins, setSpentCoins] = useState(0);
   const [deciderOpen, setDeciderOpen] = useState(false);
 
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const moreMenuRef = useRef(null);
+
   const [activeView, setActiveView] = useState('catalog');
 
   const [session, setSession] = useState(null);
@@ -112,6 +118,47 @@ export default function App() {
   useEffect(() => {
     applyTheme(paletteId, themeMode);
   }, [paletteId, themeMode]);
+
+  useEffect(() => {
+    function handleBeforeInstall(e) {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    }
+
+    function handleAppInstalled() {
+      setDeferredInstallPrompt(null);
+    }
+
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return undefined;
+
+    function handleOutsideClick(e) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target)) {
+        setMoreMenuOpen(false);
+      }
+    }
+
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setMoreMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('pointerdown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreMenuOpen]);
 
   useEffect(() => {
     if (activeRoom) {
@@ -573,6 +620,13 @@ export default function App() {
     }
   }
 
+  async function handleTriggerNativeInstall() {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    setDeferredInstallPrompt(null);
+  }
+
   const completedItems = roomItems.filter((i) => i.status === 'completed');
   const pendingCount = roomItems.filter((i) => i.status === 'pending').length;
   const completedCount = completedItems.length;
@@ -675,6 +729,13 @@ export default function App() {
         />
       )}
 
+      <InstallAppModal
+        open={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        deferredPrompt={deferredInstallPrompt}
+        onTriggerInstall={handleTriggerNativeInstall}
+      />
+
       {session && !isRecovery && liveNotice && (
         <div className="realtime-toast" role="status" aria-live="polite">
           <span className="brand-dot" />
@@ -739,6 +800,34 @@ export default function App() {
                 onSignOut={handleSignOut}
               />
             )}
+
+            <div className="topbar-more-wrap" ref={moreMenuRef}>
+              <button
+                type="button"
+                className="icon-pill-btn topbar-dots-btn"
+                aria-label="Más opciones"
+                aria-expanded={moreMenuOpen}
+                onClick={() => setMoreMenuOpen((prev) => !prev)}
+                title="Más opciones"
+              >
+                ⋮
+              </button>
+
+              {moreMenuOpen && (
+                <div className="topbar-more-dropdown">
+                  <button
+                    type="button"
+                    className="topbar-more-item"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setInstallModalOpen(true);
+                    }}
+                  >
+                    Instalar app
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
