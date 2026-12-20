@@ -3,12 +3,12 @@ import AdminPanel from './components/AdminPanel.jsx';
 import AiSlimeDock from './components/AiSlimeDock.jsx';
 import AuthPanel from './components/AuthPanel.jsx';
 import CabinScene from './components/CabinScene.jsx';
+import CatalogView from './components/CatalogView.jsx';
 import QuickDeciderModal from './components/QuickDeciderModal.jsx';
 import RoamingSlime from './components/RoamingSlime.jsx';
 import RoomHubCard from './components/RoomHubCard.jsx';
 import RoomItemsPanel from './components/RoomItemsPanel.jsx';
 import RoomsPanel from './components/RoomsPanel.jsx';
-import SearchProbe from './components/SearchProbe.jsx';
 import SettingsView from './components/SettingsView.jsx';
 import SlimeCursor from './components/SlimeCursor.jsx';
 import SlimeMascot from './components/SlimeMascot.jsx';
@@ -34,25 +34,11 @@ import {
 import { applyTheme, getInitialPreferences, getPaletteById } from './lib/palettes.js';
 import { isSupabaseConfigured, supabase } from './lib/supabase.js';
 
-const SLIME_PHRASES = {
-  night: [
-    'La fogata ya está encendida.',
-    'Buena hora para elegir algo tranquilo.',
-    'Todo listo en la cabaña.',
-    '¿Nos damos un respiro antes de decidir?',
-  ],
-  day: [
-    'Hace buen día para organizar un plan.',
-    'Aquí tienes todo a mano, sin prisas.',
-    'Un color nuevo siempre sienta bien.',
-    '¿Qué nos apetece apuntar hoy?',
-  ],
-};
-
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
 const MAIN_TABS = [
-  { id: 'library', label: 'Explorar y Listas' },
+  { id: 'catalog', label: 'Catálogo' },
+  { id: 'rooms', label: 'Salas y Listas' },
   { id: 'slime', label: 'Slime y Tienda' },
   { id: 'stats', label: 'Estadísticas' },
 ];
@@ -85,7 +71,6 @@ export default function App() {
   const [paletteId, setPaletteId] = useState(initial.palette);
   const [themeMode, setThemeMode] = useState(initial.theme);
   const [mood, setMood] = useState('happy');
-  const [phraseIdx, setPhraseIdx] = useState(0);
   const [, setSlimeTaps] = useState(() => getSlimeTaps());
   const [dailyPetDays, setDailyPetDays] = useState(() => getStoredDailyPetDays('default'));
   const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => getInitialCursorPref());
@@ -98,8 +83,7 @@ export default function App() {
   const [spentCoins, setSpentCoins] = useState(0);
   const [deciderOpen, setDeciderOpen] = useState(false);
 
-  // Vistas: 'cabin' | 'library' | 'slime' | 'stats' | 'settings' | 'customize' | 'achievements' | 'admin'
-  const [activeView, setActiveView] = useState('cabin');
+  const [activeView, setActiveView] = useState('catalog');
 
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(!isSupabaseConfigured);
@@ -125,11 +109,6 @@ export default function App() {
     () => rooms.find((room) => room.id === activeRoomId) || null,
     [rooms, activeRoomId]
   );
-  const currentPhrase = SLIME_PHRASES[themeMode][phraseIdx % SLIME_PHRASES[themeMode].length];
-  const activeUsername = profile?.username || session?.user?.user_metadata?.username || '';
-  const displayName =
-    profile?.display_name ||
-    (activeUsername ? `@${activeUsername}` : session?.user?.email || 'Cuenta activa');
 
   useEffect(() => {
     applyTheme(paletteId, themeMode);
@@ -186,7 +165,7 @@ export default function App() {
         setRoomReviews([]);
         setRoomsError('');
         setItemsError('');
-        setActiveView('cabin');
+        setActiveView('catalog');
         setMood('happy');
       }
     });
@@ -515,13 +494,11 @@ export default function App() {
   function handleSelectPalette(nextId) {
     setPaletteId(nextId);
     setMood('happy');
-    setPhraseIdx((prev) => prev + 1);
   }
 
   function handleSelectMode(nextMode) {
     setThemeMode(nextMode);
     setMood(nextMode === 'night' ? 'sleepy' : 'calm');
-    setPhraseIdx(0);
   }
 
   function handleToggleMode() {
@@ -539,7 +516,6 @@ export default function App() {
 
   function handleSlimeTap() {
     setSlimeTaps(incrementSlimeTaps());
-    setPhraseIdx((prev) => prev + 1);
     setMood((prev) => {
       const next = (MOOD_CYCLE.indexOf(prev) + 1) % MOOD_CYCLE.length;
       return MOOD_CYCLE[next];
@@ -696,7 +672,7 @@ export default function App() {
           items={roomItems}
           onItemUpdated={handleItemUpdated}
           onMoodChange={setMood}
-          onNavigateToLibrary={() => setActiveView('library')}
+          onNavigateToLibrary={() => setActiveView('rooms')}
         />
       )}
 
@@ -721,8 +697,8 @@ export default function App() {
             <button
               type="button"
               className="brand-home-btn"
-              onClick={() => setActiveView('cabin')}
-              title="Volver al inicio (Cabaña)"
+              onClick={() => setActiveView('catalog')}
+              title="Ir al Catálogo"
             >
               <span className="brand-dot" />
               <span className="brand-title">Mariva Mood</span>
@@ -790,40 +766,12 @@ export default function App() {
           <section className="liquid-card hero-card">
             <div>
               <div className="hero-eyebrow">Comprobando acceso</div>
-              <h2 className="hero-heading">Preparando la cabaña…</h2>
+              <h2 className="hero-heading">Cargando…</h2>
               <p className="hero-copy">Recuperando tu sesión guardada en este dispositivo.</p>
             </div>
-            <SlimeMascot
-              palette={activePalette}
-              mood="calm"
-              accessory={equippedAccessory}
-              message="Un segundito."
-              size={176}
-              onInteract={handleSlimeTap}
-            />
           </section>
         ) : !session || isRecovery ? (
-          <section className="auth-layout">
-            <div className="liquid-card hero-intro-card">
-              <div className="hero-eyebrow">
-                {themeMode === 'night' ? 'Noche en la cabaña' : 'Día en la cabaña'} ·{' '}
-                {activePalette.name}
-              </div>
-              <h2 className="hero-heading">Tu refugio para decidir sin dar vueltas</h2>
-              <p className="hero-copy">
-                Entra con tu <strong>@usuario</strong> o correo para acceder a tus salas y
-                colecciones.
-              </p>
-              <SlimeMascot
-                palette={activePalette}
-                mood={mood}
-                accessory={equippedAccessory}
-                message={currentPhrase}
-                size={184}
-                onInteract={handleSlimeTap}
-              />
-            </div>
-
+          <section className="auth-only-wrap">
             <AuthPanel
               isRecovery={isRecovery}
               onPasswordUpdated={() => setIsRecovery(false)}
@@ -833,47 +781,62 @@ export default function App() {
               }
             />
           </section>
-        ) : activeView === 'cabin' ? (
+        ) : activeView === 'catalog' ? (
+          <CatalogView
+            activeRoom={activeRoom}
+            roomItems={roomItems}
+            pendingCount={pendingCount}
+            onItemAdded={handleItemAdded}
+            onOpenDecider={() => setDeciderOpen(true)}
+            onNavigate={setActiveView}
+            onMoodChange={setMood}
+          />
+        ) : activeView === 'rooms' ? (
           <>
-            <section className="liquid-card hero-card is-single-col">
-              <div>
-                <div className="hero-eyebrow">
-                  {activeRoom
-                    ? `Sala activa: ${activeRoom.name} · ${activeRoom.is_pro ? 'Pro' : 'Gratis'}`
-                    : `Cabaña · ${activePalette.name}`}
+            <section className="liquid-card panel-card">
+              <div className="panel-header-row">
+                <div>
+                  <h2 className="panel-title">Salas y Listas compartidas</h2>
+                  <p className="panel-subtitle">
+                    Organiza tus listas personales o compartidas con tu pareja y amigos.
+                  </p>
                 </div>
-                <h2 className="hero-heading">Hola, {displayName}</h2>
-                <p className="hero-copy">
-                  {activeRoom
-                    ? `Tenéis ${pendingCount} pendiente(s) y ${completedCount} completada(s) en «${activeRoom.name}».`
-                    : 'Crea vuestra primera sala abajo o únete con un código para empezar.'}
-                </p>
-                <div className="hero-actions">
+                {activeRoom && (
                   <button
                     type="button"
                     className="btn-primary"
-                    onClick={() => setActiveView('library')}
+                    onClick={() => setDeciderOpen(true)}
                   >
-                    Ir a Explorar y Listas
+                    ¿Qué elegimos hoy? ({pendingCount})
                   </button>
+                )}
+              </div>
 
-                  {activeRoom && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => setDeciderOpen(true)}
-                    >
-                      ¿Qué elegimos hoy? ({pendingCount})
-                    </button>
-                  )}
+              <div className="rooms-guide-grid">
+                <div className="rooms-guide-card">
+                  <div className="search-result-title">1. ¿Qué es una Sala?</div>
+                  <p className="panel-subtitle">
+                    Es vuestro espacio privado sincronizado en tiempo real. Todo lo que añadáis o
+                    marquéis como visto aparece al instante en los dispositivos de todos los
+                    miembros.
+                  </p>
+                </div>
 
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => setActiveView('slime')}
-                  >
-                    Personalizar Slime ({availableCoins} monedas)
-                  </button>
+                <div className="rooms-guide-card">
+                  <div className="search-result-title">2. Invitar con un código</div>
+                  <p className="panel-subtitle">
+                    Crea una sala y comparte su código de invitación para que tu pareja o amigos
+                    se unan desde «Unirse con código».
+                  </p>
+                </div>
+
+                <div className="rooms-guide-card">
+                  <div className="search-result-title">3. Listas y otras categorías</div>
+                  <p className="panel-subtitle">
+                    Además de vuestras películas y series del catálogo, aquí podéis guardar{' '}
+                    <strong>juegos, planes, comida, libros o viajes</strong> y escribir vuestras
+                    reseñas.
+                  </p>
                 </div>
               </div>
             </section>
@@ -901,14 +864,6 @@ export default function App() {
               onRoomJoined={handleRoomJoined}
               onMoodChange={setMood}
             />
-          </>
-        ) : activeView === 'library' ? (
-          <div className="bento-grid">
-            <SearchProbe
-              activeRoom={activeRoom}
-              onItemAdded={handleItemAdded}
-              onMoodChange={setMood}
-            />
 
             <RoomItemsPanel
               activeRoom={activeRoom}
@@ -924,7 +879,7 @@ export default function App() {
               onReviewSaved={handleReviewSaved}
               onMoodChange={setMood}
             />
-          </div>
+          </>
         ) : activeView === 'slime' ? (
           <SlimeWardrobeView
             palette={activePalette}
@@ -955,7 +910,7 @@ export default function App() {
               setProfile((prev) => ({ ...(prev || {}), is_pro: nextPro }))
             }
             onRoomsChanged={() => loadRooms(activeRoomId)}
-            onBackToCabin={() => setActiveView('cabin')}
+            onBackToCabin={() => setActiveView('catalog')}
           />
         ) : (
           <SettingsView
@@ -971,7 +926,7 @@ export default function App() {
             onToggleSlimeCursor={handleToggleSlimeCursor}
             onCheckManifest={handleCheckManifest}
             onProfileUpdated={(updated) => setProfile(updated)}
-            onBackToCabin={() => setActiveView('cabin')}
+            onBackToCabin={() => setActiveView('catalog')}
           />
         )}
       </main>
