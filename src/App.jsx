@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase, isSupabaseConfigured } from './lib/supabase.js';
-import { PALETTES, applyTheme } from './lib/themes.js';
+import { PALETTES, applyTheme } from './lib/palettes.js';
 import { evaluateAchievements, calculateEarnedCoins } from './lib/achievements.js';
 import { useRoomRealtime } from './hooks/useRoomRealtime.js';
 import CabinScene from './components/CabinScene.jsx';
