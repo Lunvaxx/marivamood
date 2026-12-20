@@ -23,96 +23,107 @@ export default async function handler(req, res) {
 
   // Acción exclusiva de administrador: establecer o cambiar la portada de un título del catálogo
   if (body.action === 'set_cover') {
-    const adminAuth = await requireAdmin(req, res);
-    if (!adminAuth) return;
+    const { data: prof } = await auth.supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', auth.user.id)
+      .maybeSingle();
 
-    const rawCover = sanitizeText(String(body.cover_url || ''), 700);
-    if (rawCover && !isSafeHttpUrl(rawCover)) {
-      return res.status(400).json({ ok: false, error: 'INVALID_IMAGE_URL' });
+    if (prof?.role !== 'admin') {
+      return sendJson(res, 403, { error: 'ADMIN_ONLY' });
     }
 
-    const catalogId = isValidUuid(body.catalog_id) ? body.catalog_id.trim() : null;
-    const source = body.source === 'wikipedia' ? 'wikipedia' : body.source === 'community' ? 'community' : 'wikidata';
-    const externalId = sanitizeText(String(body.external_id || ''), 160) || null;
-    const title = sanitizeText(String(body.title || ''), 160);
-    const originalTitle = sanitizeText(String(body.original_title || ''), 160) || null;
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+    let db = auth.supabase;
+
+    if (serviceKey && supabaseUrl) {
+      const { createClient } = await import('@supabase/supabase-js');
+      db = createClient(supabaseUrl, serviceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
+    }
+
+    const rawCover = cleanText(body.cover_url, 1500);
+    const coverUrl = rawCover && isSafeHttpUrl(rawCover) ? rawCover : null;
+    const catalogId = cleanText(body.catalog_id, 80);
+    const title = cleanText(body.title, 200);
     const category = body.category === 'series' ? 'series' : 'movie';
-    const synopsis = sanitizeText(String(body.synopsis || ''), 700) || null;
-    const year = Number.isInteger(Number(body.year)) ? Number(body.year) : null;
-    const durationMinutes = Number.isInteger(Number(body.duration_minutes))
-      ? Number(body.duration_minutes)
-      : null;
-    const seasons = Number.isInteger(Number(body.seasons)) ? Number(body.seasons) : null;
-    const genres = Array.isArray(body.genres)
-      ? body.genres.map((g) => sanitizeText(String(g), 40)).filter(Boolean).slice(0, 6)
-      : [];
 
-    try {
-      let existing = null;
+    if (!catalogId && !title) {
+      return sendJson(res, 400, { error: 'TITLE_OR_ID_REQUIRED' });
+    }
 
-      if (catalogId) {
-        const { data } = await adminAuth.supabase
-          .from('global_catalog')
-          .select('*')
-          .eq('id', catalogId)
-          .maybeSingle();
-        existing = data;
-      } else if (externalId) {
-        const { data } = await adminAuth.supabase
-          .from('global_catalog')
-          .select('*')
-          .eq('source', source)
-          .eq('external_id', externalId)
-          .maybeSingle();
-        existing = data;
-      }
-
-      if (existing) {
-        const { data: updated, error } = await adminAuth.supabase
-          .from('global_catalog')
-          .update({
-            cover_url: rawCover || null,
-            cover_type: rawCover ? 'custom' : 'generated',
-          })
-          .eq('id', existing.id)
-          .select('*')
-          .single();
-
-        if (error) throw error;
-        return res.status(200).json({ ok: true, item: updated });
-      }
-
-      if (!title) {
-        return res.status(400).json({ ok: false, error: 'MISSING_TITLE' });
-      }
-
-      const { data: inserted, error: insertErr } = await adminAuth.supabase
+    let existing = null;
+    if (catalogId) {
+      const { data } = await db
         .from('global_catalog')
-        .insert({
-          source: externalId ? source : 'community',
-          external_id: externalId,
-          category,
-          title,
-          original_title: originalTitle,
-          year,
-          duration_minutes: durationMinutes,
-          seasons,
-          synopsis,
-          genres,
-          tags: [],
-          cover_type: rawCover ? 'custom' : 'generated',
-          cover_url: rawCover || null,
-          created_by: adminAuth.user.id,
+        .select('*')
+        .eq('id', catalogId)
+        .maybeSingle();
+      existing = data;
+    }
+
+    if (!existing && title) {
+      const { data } = await db
+        .from('global_catalog')
+        .select('*')
+        .ilike('title', title)
+        .eq('category', category)
+        .limit(1)
+        .maybeSingle();
+      existing = data;
+    }
+
+    if (existing) {
+      const { data: updated, error: updErr } = await db
+        .from('global_catalog')
+        .update({
+          cover_url: coverUrl,
+          cover_type: coverUrl ? 'custom_admin' : null,
         })
+        .eq('id', existing.id)
         .select('*')
         .single();
 
-      if (insertErr) throw insertErr;
-      return res.status(200).json({ ok: true, item: inserted });
-    } catch (err) {
-      console.error('Error guardando portada admin en /api/resolve:', err);
-      return res.status(500).json({ ok: false, error: 'SET_COVER_FAILED' });
+      if (updErr) {
+        return sendJson(res, 500, {
+          error: updErr.message || 'SET_COVER_FAILED',
+        });
+      }
+      return sendJson(res, 200, { item: updated });
     }
+
+    const payload = {
+      source: cleanText(body.source, 40) || 'wikidata',
+      external_id: cleanText(body.external_id, 120) || `custom_${Date.now()}`,
+      category,
+      title,
+      original_title: cleanText(body.original_title, 200),
+      year: Number.isFinite(Number(body.year)) ? Number(body.year) : null,
+      duration_minutes: Number.isFinite(Number(body.duration_minutes))
+        ? Number(body.duration_minutes)
+        : null,
+      seasons: Number.isFinite(Number(body.seasons)) ? Number(body.seasons) : null,
+      synopsis: cleanText(body.synopsis, 2000),
+      genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
+      cover_type: coverUrl ? 'custom_admin' : null,
+      cover_url: coverUrl,
+      created_by: auth.user.id,
+    };
+
+    const { data: inserted, error: insErr } = await db
+      .from('global_catalog')
+      .insert(payload)
+      .select('*')
+      .single();
+
+    if (insErr) {
+      return sendJson(res, 500, {
+        error: insErr.message || 'SET_COVER_FAILED',
+      });
+    }
+    return sendJson(res, 200, { item: inserted });
   }
 
   const auth = await requireUser(req, res);

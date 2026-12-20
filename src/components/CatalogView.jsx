@@ -4,7 +4,7 @@ import { apiFetch } from '../lib/api.js';
 import { getSafeHref } from '../lib/categories.js';
 import { supabase } from '../lib/supabase.js';
 
-const POSTER_CACHE_KEY = 'marivamood_poster_cache_v3';
+const POSTER_CACHE_KEY = 'marivamood_poster_cache_v4';
 const ITEMS_PER_PAGE = 60;
 
 const FEATURED_STARTERS = [
@@ -16,6 +16,7 @@ const FEATURED_STARTERS = [
     original_title: 'Arcane',
     year: 2021,
     seasons: 2,
+    cover_url: 'https://static.tvmaze.com/uploads/images/medium_portrait/374/936781.jpg',
     genres: ['Animación', 'Ciencia ficción', 'Acción'],
     synopsis:
       'En medio de la tensión entre la utópica Piltover y la oprimida Zaun, dos hermanas luchan en bandos opuestos de una guerra entre tecnologías mágicas y convicciones.',
@@ -29,6 +30,7 @@ const FEATURED_STARTERS = [
     original_title: 'Interstellar',
     year: 2014,
     duration_minutes: 169,
+    cover_url: 'https://upload.wikimedia.org/wikipedia/en/b/bc/Interstellar_film_poster.jpg',
     genres: ['Ciencia ficción', 'Drama', 'Aventura'],
     synopsis:
       'Un grupo de exploradores viaja a través de un agujero de gusano en el espacio en un intento por asegurar la supervivencia de la humanidad.',
@@ -42,6 +44,7 @@ const FEATURED_STARTERS = [
     original_title: 'Breaking Bad',
     year: 2008,
     seasons: 5,
+    cover_url: 'https://static.tvmaze.com/uploads/images/medium_portrait/501/1253519.jpg',
     genres: ['Drama', 'Suspense', 'Crimen'],
     synopsis:
       'Un profesor de química de instituto diagnosticado con cáncer de pulmón inoperable recurre a fabricar y vender metanfetamina para asegurar el futuro de su familia.',
@@ -55,6 +58,7 @@ const FEATURED_STARTERS = [
     original_title: 'Spirited Away',
     year: 2001,
     duration_minutes: 125,
+    cover_url: 'https://upload.wikimedia.org/wikipedia/en/d/db/Spirited_Away_Japanese_poster.png',
     genres: ['Animación', 'Fantasía', 'Aventura'],
     synopsis:
       'Durante el traslado a su nuevo hogar, una niña de diez años entra en un mundo gobernado por dioses, brujas y espíritus donde los humanos se transforman en bestias.',
@@ -68,6 +72,7 @@ const FEATURED_STARTERS = [
     original_title: 'Stranger Things',
     year: 2016,
     seasons: 4,
+    cover_url: 'https://static.tvmaze.com/uploads/images/medium_portrait/595/1489169.jpg',
     genres: ['Ciencia ficción', 'Terror', 'Misterio'],
     synopsis:
       'Cuando un niño desaparece en un pequeño pueblo en los años 80, sus amigos, su familia y la policía descubren experimentos secretos y fuerzas sobrenaturales.',
@@ -81,6 +86,7 @@ const FEATURED_STARTERS = [
     original_title: 'Inception',
     year: 2010,
     duration_minutes: 148,
+    cover_url: 'https://upload.wikimedia.org/wikipedia/en/2/2e/Inception_%282010%29_theatrical_poster.jpg',
     genres: ['Ciencia ficción', 'Acción', 'Suspense'],
     synopsis:
       'A un ladrón que roba secretos corporativos a través de la tecnología de compartir sueños se le encomienda la tarea inversa de implantar una idea en la mente de un director.',
@@ -94,6 +100,7 @@ const FEATURED_STARTERS = [
     original_title: 'The Last of Us',
     year: 2023,
     seasons: 2,
+    cover_url: 'https://static.tvmaze.com/uploads/images/medium_portrait/563/1409008.jpg',
     genres: ['Drama', 'Ciencia ficción', 'Aventura'],
     synopsis:
       'Veinte años después de que la civilización moderna haya sido destruida, un superviviente endurecido es contratado para sacar a una joven de una zona de cuarentena.',
@@ -107,6 +114,7 @@ const FEATURED_STARTERS = [
     original_title: 'Parasite',
     year: 2019,
     duration_minutes: 132,
+    cover_url: 'https://upload.wikimedia.org/wikipedia/en/5/53/Parasite_%282019_film%29.png',
     genres: ['Suspense', 'Drama', 'Comedia negra'],
     synopsis:
       'La codicia y la discriminación de clases amenazan la recién formada relación simbiótica entre la adinerada familia Park y el empobrecido clan Kim.',
@@ -120,6 +128,7 @@ const FEATURED_STARTERS = [
     original_title: 'Dark',
     year: 2017,
     seasons: 3,
+    cover_url: 'https://static.tvmaze.com/uploads/images/medium_portrait/504/1262352.jpg',
     genres: ['Ciencia ficción', 'Misterio', 'Suspense'],
     synopsis:
       'La desaparición de dos niños en un pueblo alemán saca a la luz la doble vida y las relaciones fracturadas entre cuatro familias a través de distintas generaciones.',
@@ -133,6 +142,7 @@ const FEATURED_STARTERS = [
     original_title: 'La La Land',
     year: 2016,
     duration_minutes: 128,
+    cover_url: 'https://upload.wikimedia.org/wikipedia/en/a/ab/La_La_Land_%28film%29.png',
     genres: ['Romance', 'Musical', 'Drama'],
     synopsis:
       'Mientras persiguen sus sueños en Los Ángeles, un pianista de jazz y una aspirante a actriz se enamoran mientras intentan reconciliar sus aspiraciones profesionales.',
@@ -146,6 +156,7 @@ const FEATURED_STARTERS = [
     original_title: 'Spider-Man: Across the Spider-Verse',
     year: 2023,
     duration_minutes: 140,
+    cover_url: 'https://upload.wikimedia.org/wikipedia/en/b/b4/Spider-Man-_Across_the_Spider-Verse_poster.jpg',
     genres: ['Animación', 'Acción', 'Aventura'],
     synopsis:
       'Miles Morales se embarca en una aventura épica a través del multiverso junto a Gwen Stacy y un nuevo equipo de Spider-Personas para proteger su existencia.',
@@ -159,6 +170,7 @@ const FEATURED_STARTERS = [
     original_title: "The Queen's Gambit",
     year: 2020,
     seasons: 1,
+    cover_url: 'https://static.tvmaze.com/uploads/images/medium_portrait/277/693622.jpg',
     genres: ['Drama'],
     synopsis:
       'Huérfana y prodigio del ajedrez, Beth Harmon lucha contra las adicciones en su búsqueda por convertirse en la mejor jugadora del mundo en plena Guerra Fría.',
@@ -717,6 +729,7 @@ export default function CatalogView({
   const attemptedPosterKeys = useRef(new Set());
 
   const [filterType, setFilterType] = useState('all');
+  const [selectedGenre, setSelectedGenre] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
 
@@ -781,6 +794,26 @@ export default function CatalogView({
     return merged;
   }, [catalogItems]);
 
+  // Lista única de géneros ordenados alfabéticamente para el desplegable
+  const availableGenres = useMemo(() => {
+    const genreMap = new Map();
+    for (const item of combinedCatalog) {
+      if (!Array.isArray(item.genres)) continue;
+      for (const rawGenre of item.genres) {
+        const clean = String(rawGenre || '').trim();
+        if (!clean) continue;
+        const norm = normalizeTitleKey(clean);
+        if (!genreMap.has(norm)) {
+          const formatted = clean.charAt(0).toUpperCase() + clean.slice(1);
+          genreMap.set(norm, formatted);
+        }
+      }
+    }
+    return Array.from(genreMap.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es'));
+  }, [combinedCatalog]);
+
   const visibleCatalog = useMemo(() => {
     const q = normalizeTitleKey(searchQuery);
     return combinedCatalog.filter((item) => {
@@ -792,6 +825,13 @@ export default function CatalogView({
         roomItemByCatalogId.has(`title:${normalizeTitleKey(item.title)}`);
       if (filterType === 'in_room' && !inRoom) return false;
 
+      if (selectedGenre) {
+        const hasGenre = Array.isArray(item.genres)
+          ? item.genres.some((g) => normalizeTitleKey(g) === selectedGenre)
+          : false;
+        if (!hasGenre) return false;
+      }
+
       if (!q) return true;
       const inTitle = normalizeTitleKey(item.title).includes(q);
       const inOrig = normalizeTitleKey(item.original_title || '').includes(q);
@@ -800,7 +840,7 @@ export default function CatalogView({
         : false;
       return inTitle || inOrig || inGenres;
     });
-  }, [combinedCatalog, filterType, searchQuery, roomItemByCatalogId]);
+  }, [combinedCatalog, filterType, selectedGenre, searchQuery, roomItemByCatalogId]);
 
   const totalPages = Math.max(1, Math.ceil(visibleCatalog.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -1154,8 +1194,7 @@ export default function CatalogView({
         <div>
           <h2 className="panel-title">Catálogo de Películas y Series</h2>
           <p className="panel-subtitle">
-            Explora los {visibleCatalog.length} títulos disponibles o busca cualquier película o
-            serie para sumarla al catálogo y a tu sala.
+            Toca cualquier título para abrir su ficha, guardarlo en tu sala o buscar uno nuevo.
           </p>
         </div>
 
@@ -1210,7 +1249,7 @@ export default function CatalogView({
           </button>
         </div>
 
-        <div className="filter-pills">
+        <div className="filter-pills catalog-filter-bar">
           {[
             { id: 'all', label: 'Todas' },
             { id: 'movie', label: 'Películas' },
@@ -1229,6 +1268,23 @@ export default function CatalogView({
               {tab.label}
             </button>
           ))}
+
+          <select
+            className="chip chip-btn catalog-genre-select"
+            aria-label="Filtrar por género"
+            value={selectedGenre}
+            onChange={(e) => {
+              setSelectedGenre(e.target.value);
+              setCurrentPage(1);
+            }}
+          >
+            <option value="">Género: Todos</option>
+            {availableGenres.map((genre) => (
+              <option key={genre.value} value={genre.value}>
+                {genre.label}
+              </option>
+            ))}
+          </select>
         </div>
       </form>
 
@@ -1286,10 +1342,10 @@ export default function CatalogView({
         <p className="panel-subtitle">Cargando catálogo de películas y series…</p>
       ) : paginatedCatalog.length === 0 ? (
         <div className="custom-list-box">
-          <div className="search-result-title">No hay títulos en esta vista</div>
+          <div className="search-result-title">No hay títulos con estos filtros</div>
           <p className="panel-subtitle">
-            Pulsa <strong>Buscar y añadir</strong> arriba para traer esa película o serie al
-            catálogo.
+            Prueba a cambiar el género o pulsa <strong>Buscar y añadir</strong> arriba para traer
+            esa película o serie al catálogo.
           </p>
         </div>
       ) : (
@@ -1321,17 +1377,24 @@ export default function CatalogView({
                 .join(' · ');
 
               return (
-                <article key={key} className="catalog-card">
+                <article
+                  key={key}
+                  className="catalog-card is-clickable"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => setSelectedDetail(item)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDetail(item);
+                    }
+                  }}
+                >
                   <div
                     className={`catalog-poster ${safeCover ? 'has-cover' : ''}`}
                     style={{
                       background: item.accent || getCardGradient(item.title, idx),
-                    }}
-                    onClick={() => setSelectedDetail(item)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') setSelectedDetail(item);
                     }}
                   >
                     {safeCover ? (
@@ -1388,29 +1451,10 @@ export default function CatalogView({
                         {roomEntry.status === 'completed' ? 'Vista ✓' : 'En tu sala ✓'}
                       </span>
                     )}
-
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        className="catalog-admin-btn"
-                        title="Cambiar portada (Admin)"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openPosterEditor(item);
-                        }}
-                      >
-                        Portada
-                      </button>
-                    )}
                   </div>
 
                   <div className="catalog-card-body">
-                    <h3
-                      className="catalog-card-title"
-                      onClick={() => setSelectedDetail(item)}
-                    >
-                      {item.title}
-                    </h3>
+                    <h3 className="catalog-card-title">{item.title}</h3>
                     <div className="catalog-card-meta">{metaLine}</div>
 
                     {Array.isArray(item.genres) && item.genres.length > 0 && (
@@ -1426,39 +1470,6 @@ export default function CatalogView({
                     <p className="catalog-card-synopsis">
                       {item.synopsis || 'Ficha disponible en el catálogo compartido.'}
                     </p>
-
-                    <div className="catalog-card-actions">
-                      {roomEntry ? (
-                        <button
-                          type="button"
-                          className="mini-btn is-equipped-btn"
-                          onClick={() => onNavigate('rooms')}
-                        >
-                          Ver en mi sala
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="mini-btn"
-                          disabled={busyKey === key}
-                          onClick={() => handleAddCatalogOrRoom(item)}
-                        >
-                          {busyKey === key
-                            ? 'Añadiendo…'
-                            : item.isSavedInCatalog
-                              ? '+ A mi sala'
-                              : '+ Añadir al catálogo'}
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        className="mini-btn"
-                        onClick={() => setSelectedDetail(item)}
-                      >
-                        Ficha
-                      </button>
-                    </div>
                   </div>
                 </article>
               );
@@ -1521,8 +1532,8 @@ export default function CatalogView({
               className="liquid-card modal-card"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="panel-header-row">
-                <div>
+              <div className="modal-header-row">
+                <div className="modal-header-info">
                   <div className="hero-eyebrow">
                     {selectedDetail.category === 'series' ? 'Serie' : 'Película'}
                     {selectedDetail.year ? ` · ${selectedDetail.year}` : ''}
@@ -1531,7 +1542,7 @@ export default function CatalogView({
                 </div>
                 <button
                   type="button"
-                  className="mini-btn"
+                  className="mini-btn modal-close-btn"
                   onClick={() => setSelectedDetail(null)}
                 >
                   Cerrar
@@ -1561,19 +1572,43 @@ export default function CatalogView({
               </p>
 
               <div className="hero-actions">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => {
-                    const target = selectedDetail;
-                    setSelectedDetail(null);
-                    handleAddCatalogOrRoom(target);
-                  }}
-                >
-                  {activeRoom
-                    ? `Guardar en «${activeRoom.name}»`
-                    : 'Guardar en el catálogo'}
-                </button>
+                {(() => {
+                  const detailRoomEntry =
+                    (selectedDetail.id && roomItemByCatalogId.get(selectedDetail.id)) ||
+                    roomItemByCatalogId.get(`title:${normalizeTitleKey(selectedDetail.title)}`) ||
+                    null;
+
+                  if (detailRoomEntry) {
+                    return (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => {
+                          setSelectedDetail(null);
+                          onNavigate('rooms');
+                        }}
+                      >
+                        Ver en mi sala
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => {
+                        const target = selectedDetail;
+                        setSelectedDetail(null);
+                        handleAddCatalogOrRoom(target);
+                      }}
+                    >
+                      {activeRoom
+                        ? `Guardar en «${activeRoom.name}»`
+                        : 'Guardar en el catálogo'}
+                    </button>
+                  );
+                })()}
 
                 {isAdmin && (
                   <button
@@ -1619,14 +1654,14 @@ export default function CatalogView({
               className="liquid-card modal-card"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="panel-header-row">
-                <div>
+              <div className="modal-header-row">
+                <div className="modal-header-info">
                   <div className="hero-eyebrow">Administrador · Portada</div>
                   <h3 className="panel-title">{posterEditorItem.title}</h3>
                 </div>
                 <button
                   type="button"
-                  className="mini-btn"
+                  className="mini-btn modal-close-btn"
                   disabled={savingPoster}
                   onClick={() => setPosterEditorItem(null)}
                 >
