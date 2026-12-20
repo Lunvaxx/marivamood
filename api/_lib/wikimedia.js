@@ -53,11 +53,11 @@ export function stripHtml(text) {
   if (typeof text !== 'string') return '';
   return text
     .replace(/<[^>]*>/g, ' ')
-    .replace(/"/g, '"')
-    .replace(/&/g, '&')
-    .replace(/�?39;/g, "'")
-    .replace(/</g, '<')
-    .replace(/>/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -184,7 +184,7 @@ async function searchWikipediaPoster(lang, searchQuery) {
   const url =
     `https://${lang}.wikipedia.org/w/api.php?action=query` +
     `&generator=search&gsrsearch=${encodeURIComponent(searchQuery)}&gsrlimit=4` +
-    `&prop=pageimages&piprop=thumbnail&pithumbsize=600&format=json`;
+    `&prop=pageimages&piprop=thumbnail&pithumbsize=600&pilicense=any&format=json`;
 
   try {
     const data = await fetchJson(url, 1);

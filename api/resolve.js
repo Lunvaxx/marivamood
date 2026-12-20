@@ -2,7 +2,10 @@ import {
   ALL_CATEGORIES,
   FREE_CATEGORIES,
   getRoomMembership,
+  isSafeHttpUrl,
+  isValidUuid,
   readJsonBody,
+  requireAdmin,
   requireUser,
   sanitizeText,
 } from './_lib/supabase.js';
@@ -13,13 +16,107 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
   }
 
-  const auth = await requireUser(req, res);
-  if (!auth) return;
-
   const body = readJsonBody(req);
   if (!body) {
     return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
   }
+
+  // Acción exclusiva de administrador: establecer o cambiar la portada de un título del catálogo
+  if (body.action === 'set_cover') {
+    const adminAuth = await requireAdmin(req, res);
+    if (!adminAuth) return;
+
+    const rawCover = sanitizeText(String(body.cover_url || ''), 700);
+    if (rawCover && !isSafeHttpUrl(rawCover)) {
+      return res.status(400).json({ ok: false, error: 'INVALID_IMAGE_URL' });
+    }
+
+    const catalogId = isValidUuid(body.catalog_id) ? body.catalog_id.trim() : null;
+    const source = body.source === 'wikipedia' ? 'wikipedia' : body.source === 'community' ? 'community' : 'wikidata';
+    const externalId = sanitizeText(String(body.external_id || ''), 160) || null;
+    const title = sanitizeText(String(body.title || ''), 160);
+    const originalTitle = sanitizeText(String(body.original_title || ''), 160) || null;
+    const category = body.category === 'series' ? 'series' : 'movie';
+    const synopsis = sanitizeText(String(body.synopsis || ''), 700) || null;
+    const year = Number.isInteger(Number(body.year)) ? Number(body.year) : null;
+    const durationMinutes = Number.isInteger(Number(body.duration_minutes))
+      ? Number(body.duration_minutes)
+      : null;
+    const seasons = Number.isInteger(Number(body.seasons)) ? Number(body.seasons) : null;
+    const genres = Array.isArray(body.genres)
+      ? body.genres.map((g) => sanitizeText(String(g), 40)).filter(Boolean).slice(0, 6)
+      : [];
+
+    try {
+      let existing = null;
+
+      if (catalogId) {
+        const { data } = await adminAuth.supabase
+          .from('global_catalog')
+          .select('*')
+          .eq('id', catalogId)
+          .maybeSingle();
+        existing = data;
+      } else if (externalId) {
+        const { data } = await adminAuth.supabase
+          .from('global_catalog')
+          .select('*')
+          .eq('source', source)
+          .eq('external_id', externalId)
+          .maybeSingle();
+        existing = data;
+      }
+
+      if (existing) {
+        const { data: updated, error } = await adminAuth.supabase
+          .from('global_catalog')
+          .update({
+            cover_url: rawCover || null,
+            cover_type: rawCover ? 'custom' : 'generated',
+          })
+          .eq('id', existing.id)
+          .select('*')
+          .single();
+
+        if (error) throw error;
+        return res.status(200).json({ ok: true, item: updated });
+      }
+
+      if (!title) {
+        return res.status(400).json({ ok: false, error: 'MISSING_TITLE' });
+      }
+
+      const { data: inserted, error: insertErr } = await adminAuth.supabase
+        .from('global_catalog')
+        .insert({
+          source: externalId ? source : 'community',
+          external_id: externalId,
+          category,
+          title,
+          original_title: originalTitle,
+          year,
+          duration_minutes: durationMinutes,
+          seasons,
+          synopsis,
+          genres,
+          tags: [],
+          cover_type: rawCover ? 'custom' : 'generated',
+          cover_url: rawCover || null,
+          created_by: adminAuth.user.id,
+        })
+        .select('*')
+        .single();
+
+      if (insertErr) throw insertErr;
+      return res.status(200).json({ ok: true, item: inserted });
+    } catch (err) {
+      console.error('Error guardando portada admin en /api/resolve:', err);
+      return res.status(500).json({ ok: false, error: 'SET_COVER_FAILED' });
+    }
+  }
+
+  const auth = await requireUser(req, res);
+  if (!auth) return;
 
   const source = body.source === 'wikipedia' ? 'wikipedia' : 'wikidata';
   const externalId = sanitizeText(body.external_id, 160);
@@ -40,7 +137,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // 1. ¿Ya existe en nuestro catálogo global? (0 llamadas externas)
     let { data: catalogItem } = await auth.supabase
       .from('global_catalog')
       .select('*')
@@ -50,14 +146,12 @@ export default async function handler(req, res) {
 
     let cached = Boolean(catalogItem);
 
-    // 2. Si no existe, consultamos Wikidata/Wikipedia y lo guardamos
     if (!catalogItem) {
       const resolved =
         source === 'wikidata'
           ? await resolveFromWikidata(externalId, preferredCategory)
           : await resolveFromWikipedia(externalId, preferredCategory);
 
-      // Comprobamos de nuevo por si Wikipedia redirigió a un ID de Wikidata ya guardado
       const { data: existingAfterResolve } = await auth.supabase
         .from('global_catalog')
         .select('*')
@@ -80,7 +174,6 @@ export default async function handler(req, res) {
       }
     }
 
-    // 3. Opcional: añadir copia a la sala (respetando categorías Gratis vs Pro)
     let roomItem = null;
     if (addToRoom) {
       if (!membership) {

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from '../lib/api.js';
 import { getSafeHref } from '../lib/categories.js';
+import { supabase } from '../lib/supabase.js';
 
-const POSTER_CACHE_KEY = 'marivamood_poster_cache_v2';
+const POSTER_CACHE_KEY = 'marivamood_poster_cache_v3';
 
 const FEATURED_STARTERS = [
   {
@@ -216,6 +217,7 @@ export default function CatalogView({
   activeRoom,
   roomItems = [],
   pendingCount = 0,
+  isAdmin = false,
   onItemAdded,
   onOpenDecider,
   onNavigate,
@@ -235,6 +237,12 @@ export default function CatalogView({
   const [busyKey, setBusyKey] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
+
+  // Estado del editor de portadas exclusivo para admin
+  const [posterEditorItem, setPosterEditorItem] = useState(null);
+  const [posterUrlInput, setPosterUrlInput] = useState('');
+  const [savingPoster, setSavingPoster] = useState(false);
+  const [posterError, setPosterError] = useState('');
 
   const loadGlobalCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -359,6 +367,122 @@ export default function CatalogView({
     const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
     if (brokenPosters.has(pKey)) return null;
     return getSafeHref(item.cover_url) || getSafeHref(posterMap[pKey]) || null;
+  }
+
+  function openPosterEditor(item) {
+    setPosterEditorItem(item);
+    setPosterUrlInput(getResolvedCover(item) || '');
+    setPosterError('');
+  }
+
+  async function persistAdminCover(targetItem, nextUrl) {
+    setSavingPoster(true);
+    setPosterError('');
+
+    try {
+      const res = await apiFetch('/api/resolve', {
+        method: 'POST',
+        body: {
+          action: 'set_cover',
+          catalog_id: targetItem.id || null,
+          source: targetItem.source || 'wikidata',
+          external_id: targetItem.external_id || null,
+          category: targetItem.category === 'series' ? 'series' : 'movie',
+          title: targetItem.title,
+          original_title: targetItem.original_title || null,
+          year: targetItem.year ?? null,
+          duration_minutes: targetItem.duration_minutes ?? null,
+          seasons: targetItem.seasons ?? null,
+          synopsis: targetItem.synopsis || null,
+          genres: Array.isArray(targetItem.genres) ? targetItem.genres : [],
+          cover_url: nextUrl || '',
+        },
+      });
+
+      const saved = res?.item;
+      if (saved) {
+        setCatalogItems((prev) => [
+          saved,
+          ...prev.filter(
+            (entry) =>
+              entry.id !== saved.id &&
+              normalizeTitleKey(entry.title) !== normalizeTitleKey(saved.title)
+          ),
+        ]);
+      }
+
+      const pKey = `${targetItem.category || 'movie'}:${normalizeTitleKey(targetItem.title)}`;
+      setBrokenPosters((prev) => {
+        const next = new Set(prev);
+        next.delete(pKey);
+        return next;
+      });
+      setPosterMap((prev) => {
+        const next = { ...prev };
+        if (nextUrl) next[pKey] = nextUrl;
+        else delete next[pKey];
+        writePosterCache(next);
+        return next;
+      });
+
+      setPosterEditorItem(null);
+      setFeedback({
+        type: 'ok',
+        text: nextUrl
+          ? `Portada de «${targetItem.title}» actualizada para todo el catálogo.`
+          : `Portada personalizada de «${targetItem.title}» eliminada.`,
+      });
+      if (onMoodChange) onMoodChange('excited');
+    } catch (err) {
+      setPosterError(err?.message || 'No se pudo guardar la portada.');
+    } finally {
+      setSavingPoster(false);
+    }
+  }
+
+  async function handleAdminPosterFileUpload(event) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !posterEditorItem || !supabase) return;
+
+    if (!file.type.startsWith('image/')) {
+      setPosterError('Selecciona una imagen válida (JPG, PNG o WebP).');
+      return;
+    }
+
+    if (file.size > 4 * 1024 * 1024) {
+      setPosterError('La imagen no puede superar 4 MB.');
+      return;
+    }
+
+    setSavingPoster(true);
+    setPosterError('');
+
+    try {
+      const ext =
+        (file.name.split('.').pop() || 'jpg')
+          .toLowerCase()
+          .replace(/[^a-z0-9]/g, '') || 'jpg';
+      const slug = normalizeTitleKey(posterEditorItem.title)
+        .replace(/[^a-z0-9]+/g, '-')
+        .slice(0, 32) || 'poster';
+      const filePath = `catalog-posters/${slug}-${Date.now()}.${ext}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from('avatars')
+        .upload(filePath, file, { upsert: true, contentType: file.type });
+
+      if (uploadErr) throw uploadErr;
+
+      const { data: pub } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      const publicUrl = pub?.publicUrl;
+      if (!publicUrl) throw new Error('No se pudo obtener el enlace público de la imagen.');
+
+      await persistAdminCover(posterEditorItem, publicUrl);
+    } catch (err) {
+      setPosterError(err?.message || 'No se pudo subir la imagen al almacenamiento.');
+      setSavingPoster(false);
+    }
   }
 
   async function handleSearchSubmit(event) {
@@ -738,13 +862,29 @@ export default function CatalogView({
                       </div>
                     </div>
                   )}
+
                   <span className="catalog-type-badge">
                     {item.category === 'series' ? 'Serie' : 'Película'}
                   </span>
+
                   {roomEntry && (
                     <span className="catalog-room-badge">
                       {roomEntry.status === 'completed' ? 'Vista ✓' : 'En tu sala ✓'}
                     </span>
+                  )}
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="catalog-admin-btn"
+                      title="Cambiar portada (Admin)"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openPosterEditor(item);
+                      }}
+                    >
+                      Portada
+                    </button>
                   )}
                 </div>
 
@@ -810,6 +950,7 @@ export default function CatalogView({
         </div>
       )}
 
+      {/* Modal de detalle de película / serie */}
       {selectedDetail && (
         <div
           className="modal-backdrop"
@@ -875,6 +1016,20 @@ export default function CatalogView({
                   : 'Guardar en el catálogo'}
               </button>
 
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    const target = selectedDetail;
+                    setSelectedDetail(null);
+                    openPosterEditor(target);
+                  }}
+                >
+                  Cambiar portada
+                </button>
+              )}
+
               {getSafeHref(selectedDetail.wiki_url) && (
                 <a
                   className="btn-secondary"
@@ -886,6 +1041,104 @@ export default function CatalogView({
                 </a>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal exclusivo de administrador para subir o pegar portada */}
+      {isAdmin && posterEditorItem && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !savingPoster && setPosterEditorItem(null)}
+        >
+          <div
+            className="liquid-card modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="panel-header-row">
+              <div>
+                <div className="hero-eyebrow">Administrador · Portada</div>
+                <h3 className="panel-title">{posterEditorItem.title}</h3>
+              </div>
+              <button
+                type="button"
+                className="mini-btn"
+                disabled={savingPoster}
+                onClick={() => setPosterEditorItem(null)}
+              >
+                Cerrar
+              </button>
+            </div>
+
+            {posterError && (
+              <div className="form-alert is-error" role="status">
+                {posterError}
+              </div>
+            )}
+
+            <div className="custom-list-box">
+              <div className="search-result-title">Opción 1 · Subir foto desde tu dispositivo</div>
+              <p className="panel-subtitle">
+                Sube un póster en JPG, PNG o WebP (máx. 4 MB). Quedará guardado en el catálogo
+                para todos.
+              </p>
+              <label className="btn-primary avatar-upload-label">
+                {savingPoster ? 'Subiendo imagen…' : 'Elegir imagen y guardar'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  hidden
+                  disabled={savingPoster}
+                  onChange={handleAdminPosterFileUpload}
+                />
+              </label>
+            </div>
+
+            <form
+              className="auth-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                persistAdminCover(posterEditorItem, posterUrlInput.trim());
+              }}
+            >
+              <div className="field-group">
+                <label className="field-label" htmlFor="admin-poster-url">
+                  Opción 2 · Pegar enlace directo de imagen (https://…)
+                </label>
+                <input
+                  id="admin-poster-url"
+                  type="url"
+                  className="field-input"
+                  placeholder="https://ejemplo.com/poster.jpg"
+                  value={posterUrlInput}
+                  onChange={(e) => setPosterUrlInput(e.target.value)}
+                  disabled={savingPoster}
+                />
+              </div>
+
+              <div className="hero-actions">
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={savingPoster || !posterUrlInput.trim()}
+                >
+                  {savingPoster ? 'Guardando…' : 'Guardar enlace'}
+                </button>
+
+                {getResolvedCover(posterEditorItem) && (
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={savingPoster}
+                    onClick={() => persistAdminCover(posterEditorItem, '')}
+                  >
+                    Quitar portada
+                  </button>
+                )}
+              </div>
+            </form>
           </div>
         </div>
       )}

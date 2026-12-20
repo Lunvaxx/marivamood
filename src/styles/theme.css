@@ -4080,3 +4080,27 @@ html[data-theme='day']::-webkit-scrollbar-thumb:hover {
   opacity: 0.82;
 }
 
+/* ---------- Botón de portada exclusivo para admin ---------- */
+.catalog-admin-btn {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(12, 16, 14, 0.84);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+  z-index: 2;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.catalog-admin-btn:hover {
+  background: var(--accent, #7ec472);
+  color: #0d1510;
+  border-color: var(--accent, #7ec472);
+}
+

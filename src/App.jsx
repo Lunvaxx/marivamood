@@ -785,6 +785,7 @@ export default function App() {
             activeRoom={activeRoom}
             roomItems={roomItems}
             pendingCount={pendingCount}
+            isAdmin={profile?.role === 'admin'}
             onItemAdded={handleItemAdded}
             onOpenDecider={() => setDeciderOpen(true)}
             onNavigate={setActiveView}
