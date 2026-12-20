@@ -4189,3 +4189,50 @@ html[data-theme='day']::-webkit-scrollbar-thumb:hover {
   font-size: 0.85rem;
 }
 
+/* ---------- Ajuste de márgenes, fondo y botones en ventanas modales ---------- */
+.modal-card {
+  padding: 24px 26px;
+  background: rgba(15, 21, 18, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+[data-theme='day'] .modal-card {
+  background: rgba(248, 251, 249, 0.96);
+  border-color: rgba(18, 28, 22, 0.12);
+}
+
+.modal-card .hero-actions {
+  margin-top: 6px;
+  gap: 10px;
+}
+
+a.btn-secondary,
+a.btn-primary,
+a.mini-btn {
+  text-decoration: none;
+}
+
+a.btn-secondary {
+  color: #eef4f0;
+}
+
+[data-theme='day'] a.btn-secondary {
+  color: #16221b;
+}
+
+.catalog-modal-poster {
+  max-height: 300px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 14px;
+  align-self: flex-start;
+}
+
+@media (max-width: 520px) {
+  .modal-card {
+    padding: 20px 18px;
+  }
+}
+
+
