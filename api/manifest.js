@@ -39,6 +39,7 @@ export default function handler(req, res) {
     effect,
     acc,
     exp,
+    v: '2',
   }).toString();
 
   const manifest = {

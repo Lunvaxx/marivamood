@@ -143,7 +143,6 @@ export default function App() {
   const [purchasedAccessories, setPurchasedAccessories] = useState([]);
   const [spentCoins, setSpentCoins] = useState(0);
   const [dailyPetDays, setDailyPetDays] = useState([]);
-  const [slimeMotion, setSlimeMotion] = useState(true);
   const [slimeTaps, setSlimeTaps] = useState(() => {
     try {
       return Number(localStorage.getItem(TAPS_STORAGE_KEY)) || 0;
@@ -173,14 +172,6 @@ export default function App() {
     applyTheme(paletteId, themeMode);
     applyCustomAppIcon();
   }, [paletteId, themeMode]);
-
-  useEffect(() => {
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setSlimeMotion(!media.matches);
-    const onChange = (event) => setSlimeMotion(!event.matches);
-    media.addEventListener('change', onChange);
-    return () => media.removeEventListener('change', onChange);
-  }, []);
 
   useEffect(() => {
     const onBeforeInstallPrompt = (event) => {
@@ -657,7 +648,7 @@ export default function App() {
 
       {session && !isRecovery && (
         <RoamingSlime
-          enabled={slimeMotion}
+          enabled={true}
           followCursor={true}
           palette={activePalette}
           mood={mood}

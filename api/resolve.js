@@ -26,12 +26,34 @@ function cleanText(value, maxLen = 2000) {
 }
 
 function normalizeYear(value) {
-  if (!value || typeof value !== 'string') return null;
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') {
+    const y = Math.round(value);
+    return Number.isFinite(y) && y >= 1880 && y <= 2100 ? y : null;
+  }
+  if (typeof value !== 'string') return null;
   const match = value.match(/(\d{4})/);
   if (!match) return null;
   const year = Number(match[1]);
   if (!Number.isFinite(year) || year < 1880 || year > 2100) return null;
   return year;
+}
+
+function normalizePositiveInt(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num);
+}
+
+function withTimeout(promise, ms, fallback = null) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(fallback), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 function commonsImageUrl(fileName, width = 800) {
@@ -237,10 +259,9 @@ export default async function handler(req, res) {
           continue;
         }
 
-        // Intentar localizar el QID real en Wikidata para evitar duplicados futuros
         let externalId = null;
         try {
-          const matches = await searchWikidata(title, category);
+          const matches = await withTimeout(searchWikidata(title, category), 4000, []);
           if (Array.isArray(matches) && matches[0]?.external_id) {
             externalId = matches[0].external_id;
           }
@@ -264,30 +285,41 @@ export default async function handler(req, res) {
           externalId = `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
         }
 
-        const coverUrl = await fetchPosterFallback(title, title, category).catch(() => null);
-        const year = Number.isFinite(Number(raw?.year)) ? Number(raw.year) : null;
+        const coverUrl = await withTimeout(
+          fetchPosterFallback(title, title, category).catch(() => null),
+          4500,
+          null
+        );
+        const year = normalizeYear(raw?.year);
         const synopsis = cleanText(raw?.synopsis, 1500);
 
         const { data: inserted, error: insertErr } = await adminDb
           .from('global_catalog')
-          .insert({
-            source: 'wikidata',
-            external_id: externalId,
-            category,
-            title,
-            original_title: title,
-            year,
-            synopsis,
-            genres: [],
-            cover_type: coverUrl ? 'wikidata_commons' : null,
-            cover_url: coverUrl || null,
-            created_by: auth.user.id,
-          })
+          .upsert(
+            {
+              source: 'wikidata',
+              external_id: externalId,
+              category,
+              title,
+              original_title: title,
+              year,
+              synopsis,
+              genres: [],
+              cover_type: coverUrl ? 'wikidata_commons' : null,
+              cover_url: coverUrl || null,
+              created_by: auth.user.id,
+            },
+            { onConflict: 'source,external_id', ignoreDuplicates: true }
+          )
           .select('*')
-          .single();
+          .maybeSingle();
 
         if (insertErr) throw insertErr;
-        if (inserted) added.push(inserted);
+        if (inserted) {
+          added.push(inserted);
+        } else {
+          skipped += 1;
+        }
       }
 
       return sendJson(res, 200, { ok: true, added, skipped });
@@ -367,11 +399,9 @@ export default async function handler(req, res) {
           category,
           title,
           original_title: cleanText(body.original_title, 200),
-          year: Number.isFinite(Number(body.year)) ? Number(body.year) : null,
-          duration_minutes: Number.isFinite(Number(body.duration_minutes))
-            ? Number(body.duration_minutes)
-            : null,
-          seasons: Number.isFinite(Number(body.seasons)) ? Number(body.seasons) : null,
+          year: normalizeYear(body.year),
+          duration_minutes: normalizePositiveInt(body.duration_minutes),
+          seasons: normalizePositiveInt(body.seasons),
           synopsis: cleanText(body.synopsis, 2000),
           genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
           cover_type: coverUrl ? 'custom_admin' : null,
@@ -426,10 +456,8 @@ export default async function handler(req, res) {
             category,
             title,
             original_title: cleanText(body.original_title, 200) || title,
-            year: Number.isFinite(Number(body.year)) ? Number(body.year) : null,
-            duration_minutes: Number.isFinite(Number(body.duration_minutes))
-              ? Number(body.duration_minutes)
-              : null,
+            year: normalizeYear(body.year),
+            duration_minutes: normalizePositiveInt(body.duration_minutes),
             synopsis: cleanText(body.synopsis, 2000),
             genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
             cover_type: coverUrl ? 'wikidata_commons' : null,

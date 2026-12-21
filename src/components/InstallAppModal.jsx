@@ -133,6 +133,7 @@ function buildIconQuery(config) {
     effect: config.bgEffect,
     acc: config.accessory,
     exp: config.expression,
+    v: '2',
   }).toString();
 }
 
