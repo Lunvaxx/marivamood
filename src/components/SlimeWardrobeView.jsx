@@ -30,12 +30,12 @@ export default function SlimeWardrobeView({
     if (res?.awardedToday) {
       setFeedback({
         type: 'ok',
-        text: 'Â¡Mimo diario completado! Has recibido +10 monedas Slime.',
+        text: '¡Mimo diario completado! Has recibido +10 monedas Slime.',
       });
     } else {
       setFeedback({
         type: 'info',
-        text: 'Ya recibiste tus +10 monedas por mimar al Slime hoy. Â¡Vuelve maÃ±ana para otra recompensa!',
+        text: 'Ya recibiste tus +10 monedas por mimar al Slime hoy. ¡Vuelve mañana para otra recompensa!',
       });
     }
   }
@@ -46,7 +46,7 @@ export default function SlimeWardrobeView({
     if (availableCoins < item.price) {
       setFeedback({
         type: 'error',
-        text: `Te faltan ${item.price - availableCoins} monedas para desbloquear Â«${item.title}Â».`,
+        text: `Te faltan ${item.price - availableCoins} monedas para desbloquear «${item.title}».`,
       });
       return;
     }
@@ -57,7 +57,7 @@ export default function SlimeWardrobeView({
       await onBuyShopItem(item);
       setFeedback({
         type: 'ok',
-        text: `Â«${item.title}Â» aÃ±adida a tu inventario. EquÃ­pala cuando quieras desde la pestaÃ±a Inventario.`,
+        text: `«${item.title}» añadida a tu inventario. Equípala cuando quieras desde la pestaña Inventario.`,
       });
     } catch (err) {
       setFeedback({
@@ -77,15 +77,15 @@ export default function SlimeWardrobeView({
     <section className="liquid-card panel-card">
       <div className="panel-header-row">
         <div>
-          <h2 className="panel-title">Personalizar Slime Â· Inventario y Tienda</h2>
+          <h2 className="panel-title">Personalizar Slime · Inventario y Tienda</h2>
           <p className="panel-subtitle">
-            Elige manualmente quÃ© lleva puesto vuestro Slime o canjea monedas por nuevos accesorios.
+            Elige manualmente qué lleva puesto vuestro Slime o canjea monedas por nuevos accesorios.
           </p>
         </div>
 
         <div className="hero-actions">
           <span className="coins-wallet-pill" title={`Total ganado: ${earnedCoins} monedas`}>
-            â— {availableCoins} monedas
+            ● {availableCoins} monedas
           </span>
           
           
@@ -113,7 +113,7 @@ export default function SlimeWardrobeView({
           <p className="panel-subtitle">
             {equippedAccessory && equippedAccessory !== 'none' && SLIME_ACCESSORIES[equippedAccessory]
               ? SLIME_ACCESSORIES[equippedAccessory].desc
-              : 'Selecciona cualquier objeto de tu inventario para probÃ¡rselo.'}
+              : 'Selecciona cualquier objeto de tu inventario para probárselo.'}
           </p>
 
           <div className="hero-actions">
@@ -134,7 +134,7 @@ export default function SlimeWardrobeView({
         </div>
       )}
 
-      {/* Sub-pestaÃ±as: Inventario vs Tienda */}
+      {/* Sub-pestañas: Inventario vs Tienda */}
       <div className="filter-pills">
         <button
           type="button"
@@ -209,7 +209,7 @@ export default function SlimeWardrobeView({
             </div>
           </div>
 
-          <div className="category-group-label">COMPLEMENTOS DE CABAÃ‘A Â· DISPONIBLES</div>
+          <div className="category-group-label">COMPLEMENTOS DE CABAÑA · DISPONIBLES</div>
           <div className="wardrobe-grid">
             {coinItems.map((item) => {
               const owned = uniqueInventory.includes(item.id);
@@ -244,12 +244,12 @@ export default function SlimeWardrobeView({
           </div>
 
           <div className="category-group-label">
-            OUTFITS DE PELIS Y SERIES Â· PRÃ“XIMAMENTE
+            OUTFITS DE PELIS Y SERIES · PRÓXIMAMENTE
           </div>
           <div className="wardrobe-grid">
             {seriesMovieItems.map((item) => (
               <article key={item.id} className="wardrobe-item-card is-coming-soon">
-                <span className="shop-tag-pill">PrÃ³ximamente</span>
+                <span className="shop-tag-pill">Próximamente</span>
                 <div className="wardrobe-item-title">{item.title}</div>
                 <div className="wardrobe-item-meta">{item.subtitle}</div>
                 <p className="search-result-synopsis">{item.desc}</p>
@@ -259,12 +259,12 @@ export default function SlimeWardrobeView({
           </div>
 
           <div className="category-group-label">
-            EDICIÃ“N ESPECIAL CON EFECTOS Â· PRÃ“XIMAMENTE
+            EDICIÓN ESPECIAL CON EFECTOS · PRÓXIMAMENTE
           </div>
           <div className="wardrobe-grid">
             {specialFxItems.map((item) => (
               <article key={item.id} className="wardrobe-item-card is-special-paid">
-                <span className="shop-tag-pill is-gold">EdiciÃ³n Especial Â· De pago</span>
+                <span className="shop-tag-pill is-gold">Edición Especial · De pago</span>
                 <div className="wardrobe-item-title">{item.title}</div>
                 <div className="wardrobe-item-meta">{item.subtitle}</div>
                 <p className="search-result-synopsis">{item.desc}</p>
