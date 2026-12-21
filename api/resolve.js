@@ -1,5 +1,5 @@
 import { getSupabaseAdmin, isSafeHttpUrl, requireUser } from './_lib/supabase.js';
-import { fetchPosterFallback } from './_lib/wikimedia.js';
+import { fetchPosterFallback, searchWikidata } from './_lib/wikimedia.js';
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const WIKIPEDIA_ES_API = 'https://es.wikipedia.org/w/api.php';
@@ -237,15 +237,42 @@ export default async function handler(req, res) {
           continue;
         }
 
-        const coverUrl = await fetchPosterFallback(title, title, category);
+        // Intentar localizar el QID real en Wikidata para evitar duplicados futuros
+        let externalId = null;
+        try {
+          const matches = await searchWikidata(title, category);
+          if (Array.isArray(matches) && matches[0]?.external_id) {
+            externalId = matches[0].external_id;
+          }
+        } catch {
+          // Continuar con ID generado
+        }
+
+        if (externalId) {
+          const { data: byExt } = await adminDb
+            .from('global_catalog')
+            .select('id, title')
+            .eq('source', 'wikidata')
+            .eq('external_id', externalId)
+            .limit(1);
+
+          if (Array.isArray(byExt) && byExt.length > 0) {
+            skipped += 1;
+            continue;
+          }
+        } else {
+          externalId = `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        }
+
+        const coverUrl = await fetchPosterFallback(title, title, category).catch(() => null);
         const year = Number.isFinite(Number(raw?.year)) ? Number(raw.year) : null;
         const synopsis = cleanText(raw?.synopsis, 1500);
 
         const { data: inserted, error: insertErr } = await adminDb
           .from('global_catalog')
           .insert({
-            source: 'ai_catalog',
-            external_id: `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            source: 'wikidata',
+            external_id: externalId,
             category,
             title,
             original_title: title,
@@ -268,7 +295,7 @@ export default async function handler(req, res) {
       return sendJson(res, 500, {
         ok: false,
         error: 'ENSURE_CATALOG_FAILED',
-        detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
+        detail: err?.message || 'UNKNOWN_ERROR',
       });
     }
   }

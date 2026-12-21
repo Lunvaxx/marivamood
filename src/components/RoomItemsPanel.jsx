@@ -30,8 +30,9 @@ export default function RoomItemsPanel({
   const [statusFilter, setStatusFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [selectedListId, setSelectedListId] = useState('all');
+  const [confirmDeleteListId, setConfirmDeleteListId] = useState('');
+  const [deletingList, setDeletingList] = useState(false);
 
-  // Formulario de nueva ficha manual
   const [showManualForm, setShowManualForm] = useState(false);
   const [manualTitle, setManualTitle] = useState('');
   const [manualCategory, setManualCategory] = useState('movie');
@@ -39,7 +40,6 @@ export default function RoomItemsPanel({
   const [manualSynopsis, setManualSynopsis] = useState('');
   const [savingManual, setSavingManual] = useState(false);
 
-  // Listas propias de la sala
   const [roomLists, setRoomLists] = useState([]);
   const [listLinks, setListLinks] = useState([]);
   const [showNewListForm, setShowNewListForm] = useState(false);
@@ -49,7 +49,6 @@ export default function RoomItemsPanel({
   const [openListPickerItemId, setOpenListPickerItemId] = useState('');
   const [togglingLinkKey, setTogglingLinkKey] = useState('');
 
-  // Reseñas verificadas por ficha
   const [openReviewItemId, setOpenReviewItemId] = useState('');
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
@@ -85,6 +84,7 @@ export default function RoomItemsPanel({
 
   useEffect(() => {
     setSelectedListId('all');
+    setConfirmDeleteListId('');
     setOpenReviewItemId('');
     setOpenListPickerItemId('');
     loadRoomLists();
@@ -204,20 +204,30 @@ export default function RoomItemsPanel({
     }
   }
 
-  async function handleDeleteSelectedList() {
-    if (!supabase || selectedListId === 'all') return;
-    const target = roomLists.find((l) => l.id === selectedListId);
-    if (!target) return;
+  async function handleConfirmDeleteList() {
+    if (!supabase || !confirmDeleteListId) return;
+    const target = roomLists.find((l) => l.id === confirmDeleteListId);
+    if (!target) {
+      setConfirmDeleteListId('');
+      return;
+    }
 
+    setDeletingList(true);
+    setFeedback(null);
     try {
+      await supabase.from('list_items').delete().eq('list_id', target.id);
       const { error } = await supabase.from('lists').delete().eq('id', target.id);
       if (error) throw error;
+
       setRoomLists((prev) => prev.filter((l) => l.id !== target.id));
       setListLinks((prev) => prev.filter((lk) => lk.list_id !== target.id));
-      setSelectedListId('all');
+      if (selectedListId === target.id) setSelectedListId('all');
+      setConfirmDeleteListId('');
       setFeedback({ type: 'ok', text: `Lista «${target.name}» eliminada.` });
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo borrar la lista.' });
+    } finally {
+      setDeletingList(false);
     }
   }
 
@@ -267,25 +277,22 @@ export default function RoomItemsPanel({
       setOpenReviewItemId('');
       return;
     }
-
-    const itemReviews = reviewsByItem.get(itemId) || [];
-    const mine = itemReviews.find((r) => r.user_id === currentUserId);
-    setReviewRating(mine ? Number(mine.rating) : 5);
-    setReviewComment(mine ? mine.comment : '');
     setOpenReviewItemId(itemId);
     setOpenListPickerItemId('');
+    const existingMine = (reviewsByItem.get(itemId) || []).find(
+      (r) => r.user_id === currentUserId
+    );
+    setReviewRating(existingMine ? Number(existingMine.rating) || 5 : 5);
+    setReviewComment(existingMine?.comment || '');
   }
 
   async function handleSaveReview(event, item) {
     event.preventDefault();
     if (!supabase || !roomId || !currentUserId) return;
 
-    const check = validateVerifiedReview({
-      rating: reviewRating,
-      comment: reviewComment,
-    });
-    if (!check.ok) {
-      setFeedback({ type: 'error', text: check.error });
+    const check = validateVerifiedReview(reviewComment);
+    if (!check.isValid) {
+      setFeedback({ type: 'error', text: check.reason });
       return;
     }
 
@@ -293,21 +300,37 @@ export default function RoomItemsPanel({
     setFeedback(null);
 
     try {
-      const { data, error } = await supabase
-        .from('reviews')
-        .upsert(
-          {
+      const existingMine = (reviewsByItem.get(item.id) || []).find(
+        (r) => r.user_id === currentUserId
+      );
+
+      let query;
+      if (existingMine?.id) {
+        query = supabase
+          .from('item_reviews')
+          .update({
+            rating: reviewRating,
+            comment: reviewComment.trim(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', existingMine.id)
+          .select('*')
+          .single();
+      } else {
+        query = supabase
+          .from('item_reviews')
+          .insert({
             room_id: roomId,
             room_item_id: item.id,
             user_id: currentUserId,
-            rating: check.rating,
-            comment: check.comment,
-          },
-          { onConflict: 'room_item_id,user_id' }
-        )
-        .select('id, room_id, room_item_id, user_id, rating, comment, created_at, updated_at')
-        .single();
+            rating: reviewRating,
+            comment: reviewComment.trim(),
+          })
+          .select('*')
+          .single();
+      }
 
+      const { data, error } = await query;
       if (error) throw error;
 
       if (onReviewSaved) onReviewSaved(data);
@@ -375,6 +398,8 @@ export default function RoomItemsPanel({
       setBusyId('');
     }
   }
+
+  const listPendingDelete = roomLists.find((l) => l.id === confirmDeleteListId) || null;
 
   return (
     <section className="liquid-card panel-card">
@@ -551,13 +576,15 @@ export default function RoomItemsPanel({
         </div>
       ) : (
         <>
-          {/* Barra de Listas propias */}
           <div className="lists-strip">
             <span className="lists-strip-label">Listas:</span>
             <button
               type="button"
               className={`chip chip-btn ${selectedListId === 'all' ? 'is-active' : ''}`}
-              onClick={() => setSelectedListId('all')}
+              onClick={() => {
+                setSelectedListId('all');
+                setConfirmDeleteListId('');
+              }}
             >
               Todas ({items.length})
             </button>
@@ -568,25 +595,54 @@ export default function RoomItemsPanel({
                   key={lst.id}
                   type="button"
                   className={`chip chip-btn ${selectedListId === lst.id ? 'is-active' : ''}`}
-                  onClick={() => setSelectedListId(lst.id)}
+                  onClick={() => {
+                    setSelectedListId(lst.id);
+                    setConfirmDeleteListId('');
+                  }}
                   title={lst.description || lst.name}
                 >
                   {lst.name} ({count})
                 </button>
               );
             })}
-            {selectedListId !== 'all' && (
+            {selectedListId !== 'all' && !confirmDeleteListId && (
               <button
                 type="button"
                 className="mini-btn is-danger"
-                onClick={handleDeleteSelectedList}
+                onClick={() => setConfirmDeleteListId(selectedListId)}
               >
-                Borrar lista
+                Eliminar lista
               </button>
             )}
           </div>
 
-          {/* Filtros de estado y categoría */}
+          {listPendingDelete && (
+            <div className="form-alert is-error" role="alert">
+              <span>
+                ¿Seguro que quieres eliminar la lista «{listPendingDelete.name}»? Las fichas
+                seguirán guardadas en «Todas», pero la lista se borrará.
+              </span>
+              <div className="hero-actions" style={{ marginTop: '8px' }}>
+                <button
+                  type="button"
+                  className="mini-btn is-danger"
+                  disabled={deletingList}
+                  onClick={handleConfirmDeleteList}
+                >
+                  {deletingList ? 'Eliminando…' : 'Sí, eliminar lista'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={deletingList}
+                  onClick={() => setConfirmDeleteListId('')}
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="filter-pills">
             <button
               type="button"
@@ -703,7 +759,6 @@ export default function RoomItemsPanel({
                       <p className="search-result-synopsis">{item.synopsis}</p>
                     )}
 
-                    {/* Selector rápido de listas para esta ficha */}
                     {isPickerOpen && roomLists.length > 0 && (
                       <div className="item-drawer-box">
                         <div className="field-label">Asignar «{item.title}» a listas:</div>
@@ -727,7 +782,6 @@ export default function RoomItemsPanel({
                       </div>
                     )}
 
-                    {/* Cajón de Reseñas Verificadas */}
                     {isReviewOpen && (
                       <div className="item-drawer-box">
                         <div className="panel-header-row">

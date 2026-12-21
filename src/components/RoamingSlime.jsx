@@ -16,8 +16,8 @@ const DROP_QUOTES = [
   '¡Aterrizaje gelatinoso!',
 ];
 
-const CROWN_X = 38;
-const CROWN_Y = 20;
+const CROWN_X = 29;
+const CROWN_Y = 18;
 
 export default function RoamingSlime({
   enabled = true,
@@ -62,7 +62,6 @@ export default function RoamingSlime({
     currentLookX: 0,
     currentLookY: 0,
     currentDepthScale: 1,
-    // Física de agarre y estiramiento
     isDragging: false,
     hasDragged: false,
     pointerId: null,
@@ -104,7 +103,6 @@ export default function RoamingSlime({
       pointerRef.current.lastMovedAt = now;
 
       const s = simRef.current;
-      // De vez en cuando solo sigue con los ojitos sin acercarse
       if (Math.random() < 0.25) {
         s.curiousGazeUntil = Math.max(s.curiousGazeUntil, now + 2200);
       }
@@ -127,8 +125,8 @@ export default function RoamingSlime({
 
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const nextX = Math.max(8, Math.min(w - 84, e.clientX - s.grabOffsetX));
-      const nextY = Math.max(8, Math.min(h - 84, e.clientY - s.grabOffsetY));
+      const nextX = Math.max(8, Math.min(w - 66, e.clientX - s.grabOffsetX));
+      const nextY = Math.max(8, Math.min(h - 66, e.clientY - s.grabOffsetY));
 
       const dx = nextX - s.posX;
       const dy = nextY - s.posY;
@@ -167,7 +165,6 @@ export default function RoamingSlime({
         return;
       }
 
-      // Se queda exactamente en el sitio donde lo soltaste y retomará el paseo desde ahí
       const now = performance.now();
       s.reboundStart = now;
       s.curiousVisitUntil = 0;
@@ -175,13 +172,12 @@ export default function RoamingSlime({
       s.pauseUntil = now + 2600;
       s.waitForNewMove = true;
 
-      // Elegir su próximo paso libre partiendo suavemente desde su nueva posición
       const w = window.innerWidth;
       const h = window.innerHeight;
       const angle = Math.random() * Math.PI * 2;
       const dist = 70 + Math.random() * 130;
-      s.targetX = Math.max(44, Math.min(Math.max(124, w - 104), s.posX + Math.cos(angle) * dist));
-      s.targetY = Math.max(104, Math.min(Math.max(204, h - 96), s.posY + Math.sin(angle) * dist));
+      s.targetX = Math.max(36, Math.min(Math.max(100, w - 84), s.posX + Math.cos(angle) * dist));
+      s.targetY = Math.max(96, Math.min(Math.max(180, h - 80), s.posY + Math.sin(angle) * dist));
 
       const quote = DROP_QUOTES[Math.floor(Math.random() * DROP_QUOTES.length)];
       showTimedBubble(quote, 2200);
@@ -205,10 +201,10 @@ export default function RoamingSlime({
     if (!s.initialized) {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      s.posX = Math.max(48, Math.min(vw - 110, vw * 0.72));
-      s.posY = Math.max(120, Math.min(vh - 110, vh * 0.56));
-      s.targetX = Math.max(48, Math.min(vw - 110, vw * 0.34));
-      s.targetY = Math.max(120, Math.min(vh - 110, vh * 0.66));
+      s.posX = Math.max(40, Math.min(vw - 90, vw * 0.72));
+      s.posY = Math.max(110, Math.min(vh - 90, vh * 0.56));
+      s.targetX = Math.max(40, Math.min(vw - 90, vw * 0.34));
+      s.targetY = Math.max(110, Math.min(vh - 90, vh * 0.66));
       s.nextVisitRoll = performance.now() + 15000 + Math.random() * 12000;
       s.initialized = true;
     }
@@ -219,10 +215,10 @@ export default function RoamingSlime({
     function pickFreeDestination(now) {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const minX = 44;
-      const maxX = Math.max(minX + 80, w - 104);
-      const minY = 104;
-      const maxY = Math.max(minY + 100, h - 96);
+      const minX = 36;
+      const maxX = Math.max(minX + 80, w - 84);
+      const minY = 96;
+      const maxY = Math.max(minY + 100, h - 80);
 
       const shortStep = Math.random() < 0.5;
       if (shortStep) {
@@ -253,15 +249,15 @@ export default function RoamingSlime({
 
         const w = window.innerWidth;
         const h = window.innerHeight;
-        s.posX = Math.max(8, Math.min(w - 84, pointerRef.current.x - s.grabOffsetX));
-        s.posY = Math.max(8, Math.min(h - 84, pointerRef.current.y - s.grabOffsetY));
+        s.posX = Math.max(8, Math.min(w - 66, pointerRef.current.x - s.grabOffsetX));
+        s.posY = Math.max(8, Math.min(h - 66, pointerRef.current.y - s.grabOffsetY));
 
         s.velX *= 0.84;
         s.velY *= 0.84;
 
         const speed = Math.hypot(s.velX, s.velY);
-        const extraStretch = Math.min(0.34, speed * 0.016);
-        const targetStretchY = 1.28 + extraStretch;
+        const extraStretch = Math.min(0.32, speed * 0.015);
+        const targetStretchY = 1.24 + extraStretch;
         const targetStretchX = 1 / Math.sqrt(targetStretchY);
         const targetTilt = Math.max(-28, Math.min(28, s.velX * 1.15));
 
@@ -283,7 +279,7 @@ export default function RoamingSlime({
         if (s.reboundStart > 0) {
           const elapsed = (now - s.reboundStart) / 1000;
           if (elapsed < 0.78) {
-            const jellyWave = -Math.sin(elapsed * 20) * Math.exp(-elapsed * 5.2) * 0.36;
+            const jellyWave = -Math.sin(elapsed * 20) * Math.exp(-elapsed * 5.2) * 0.34;
             reboundY = 1 + jellyWave;
             reboundX = 1 / Math.sqrt(Math.max(0.55, reboundY));
           } else {
@@ -291,7 +287,6 @@ export default function RoamingSlime({
           }
         }
 
-        // Muy de vez en cuando decide acercarse un poquito con curiosidad durante ~3s
         if (now >= s.nextVisitRoll) {
           s.nextVisitRoll = now + 20000 + Math.random() * 18000;
           const cursorActiveRecently =
@@ -318,18 +313,18 @@ export default function RoamingSlime({
         if (isVisitingCursor) {
           const w = window.innerWidth;
           const h = window.innerHeight;
-          const centerX = s.posX + 38;
-          const centerY = s.posY + 38;
+          const centerX = s.posX + 29;
+          const centerY = s.posY + 29;
           const toCursorX = pointerRef.current.x - centerX;
           const toCursorY = pointerRef.current.y - centerY;
           const distToCursor = Math.hypot(toCursorX, toCursorY);
 
-          const comfortRadius = 115;
+          const comfortRadius = 110;
           if (distToCursor > comfortRadius + 10) {
             const ux = toCursorX / (distToCursor || 1);
             const uy = toCursorY / (distToCursor || 1);
-            const goalX = Math.max(24, Math.min(w - 96, pointerRef.current.x - ux * comfortRadius - 38));
-            const goalY = Math.max(84, Math.min(h - 94, pointerRef.current.y - uy * comfortRadius - 38));
+            const goalX = Math.max(20, Math.min(w - 78, pointerRef.current.x - ux * comfortRadius - 29));
+            const goalY = Math.max(80, Math.min(h - 78, pointerRef.current.y - uy * comfortRadius - 29));
 
             const dx = goalX - s.posX;
             const dy = goalY - s.posY;
@@ -344,18 +339,16 @@ export default function RoamingSlime({
               s.posX += (dx / stepDist) * speed * dt;
               s.posY += (dy / stepDist) * speed * dt;
 
-              bounceY = hopWave * 7.5;
+              bounceY = hopWave * 6.5;
               stepSquashX = (1 + (0.5 - hopWave) * 0.09) * reboundX * s.stretchX;
               stepSquashY = (1 - (0.5 - hopWave) * 0.09) * reboundY * s.stretchY;
               tiltDeg = Math.sin(s.stepPhase) * 3.2 + s.tiltDeg;
             }
           } else {
-            // Ya saludó cerca: termina la visita y vuelve a pasear libre
             s.curiousVisitUntil = 0;
             pickFreeDestination(now);
           }
         } else if (now >= s.pauseUntil) {
-          // Paseo libre normal por toda la pantalla
           const dx = s.targetX - s.posX;
           const dy = s.targetY - s.posY;
           const dist = Math.hypot(dx, dy);
@@ -376,7 +369,7 @@ export default function RoamingSlime({
             s.posX += dirX * stepSpeed * dt;
             s.posY += dirY * stepSpeed * dt;
 
-            bounceY = hopWave * 7.5;
+            bounceY = hopWave * 6.5;
             stepSquashX = (1 + (0.5 - hopWave) * 0.09) * reboundX * s.stretchX;
             stepSquashY = (1 - (0.5 - hopWave) * 0.09) * reboundY * s.stretchY;
             tiltDeg = Math.sin(s.stepPhase) * 3.0 + s.tiltDeg;
@@ -389,12 +382,11 @@ export default function RoamingSlime({
         }
       }
 
-      // Mirada ocasional hacia el cursor (sin perseguirlo)
       let targetLookX = 0;
       let targetLookY = 0;
       if (!s.isDragging && now < s.curiousGazeUntil && pointerRef.current.lastMovedAt > 0) {
-        const centerX = s.posX + 38;
-        const centerY = s.posY + 38;
+        const centerX = s.posX + 29;
+        const centerY = s.posY + 29;
         const vx = pointerRef.current.x - centerX;
         const vy = pointerRef.current.y - centerY;
         const vDist = Math.hypot(vx, vy) || 1;
@@ -420,7 +412,7 @@ export default function RoamingSlime({
 
       const h = Math.max(300, window.innerHeight);
       const depthRatio = Math.max(0, Math.min(1, (s.posY - 100) / (h - 180)));
-      const targetScale = s.isDragging && s.hasDragged ? 1.04 : 0.84 + depthRatio * 0.32;
+      const targetScale = s.isDragging && s.hasDragged ? 1.02 : 0.88 + depthRatio * 0.16;
       s.currentDepthScale += (targetScale - s.currentDepthScale) * 0.18;
 
       const finalScaleX = s.currentDepthScale * stepSquashX;
@@ -492,7 +484,7 @@ export default function RoamingSlime({
           <SlimeFigure
             palette={palette}
             mood={mood}
-            size={76}
+            size={58}
             accessory={accessory}
             flipX={facingLeft}
             isGrabbed={isGrabbed}

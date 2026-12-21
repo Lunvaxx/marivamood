@@ -23,9 +23,17 @@ export default function RoomHubCard({
 
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [confirmDeleteRoom, setConfirmDeleteRoom] = useState(false);
+  const [deletingRoom, setDeletingRoom] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState(null);
 
-  const isOwner = Boolean(activeRoom && currentUserId && activeRoom.owner_id === currentUserId);
+  const isOwner = Boolean(
+    activeRoom &&
+      currentUserId &&
+      (activeRoom.owner_id === currentUserId ||
+        activeRoom.created_by === currentUserId ||
+        activeRoom.member_role === 'owner')
+  );
 
   const loadMembers = useCallback(async () => {
     if (!supabase || !activeRoom?.id) {
@@ -37,7 +45,7 @@ export default function RoomHubCard({
     try {
       const { data: rows, error: memErr } = await supabase
         .from('room_members')
-        .select('room_id, user_id, member_role')
+        .select('*')
         .eq('room_id', activeRoom.id);
 
       if (memErr) throw memErr;
@@ -59,14 +67,18 @@ export default function RoomHubCard({
         const prof = profilesMap.get(row.user_id) || {};
         return {
           user_id: row.user_id,
-          member_role: row.member_role || (row.user_id === activeRoom.owner_id ? 'owner' : 'member'),
+          member_role:
+            row.member_role ||
+            row.role ||
+            (row.user_id === activeRoom.owner_id || row.user_id === activeRoom.created_by
+              ? 'owner'
+              : 'member'),
           username: prof.username || '',
           display_name: prof.display_name || '',
           is_pro: Boolean(prof.is_pro),
         };
       });
 
-      // Ordenar poniendo primero al propietario/a
       merged.sort((a, b) => {
         if (a.member_role === 'owner' && b.member_role !== 'owner') return -1;
         if (a.member_role !== 'owner' && b.member_role === 'owner') return 1;
@@ -79,11 +91,12 @@ export default function RoomHubCard({
     } finally {
       setMembersLoading(false);
     }
-  }, [activeRoom?.id, activeRoom?.owner_id]);
+  }, [activeRoom?.id, activeRoom?.owner_id, activeRoom?.created_by]);
 
   useEffect(() => {
     setIsRenaming(false);
     setConfirmLeave(false);
+    setConfirmDeleteRoom(false);
     setStatusFeedback(null);
     setDraftName(activeRoom?.name || '');
     loadMembers();
@@ -123,7 +136,6 @@ export default function RoomHubCard({
     setSavingName(true);
     setStatusFeedback(null);
     try {
-      // Actualizamos solo el nombre para respetar los triggers de protección de facturación
       const { data, error } = await supabase
         .from('rooms')
         .update({ name: cleanName })
@@ -173,6 +185,35 @@ export default function RoomHubCard({
         text: err?.message || 'No se pudo salir de la sala.',
       });
       setLeaving(false);
+    }
+  }
+
+  async function handleDeleteRoom() {
+    if (!supabase || !currentUserId || !isOwner) return;
+
+    setDeletingRoom(true);
+    setStatusFeedback(null);
+    try {
+      await supabase.from('list_items').delete().eq('room_id', activeRoom.id);
+      await supabase.from('lists').delete().eq('room_id', activeRoom.id);
+      await supabase.from('item_reviews').delete().eq('room_id', activeRoom.id);
+      await supabase.from('room_items').delete().eq('room_id', activeRoom.id);
+      await supabase.from('room_members').delete().eq('room_id', activeRoom.id);
+
+      const { error } = await supabase
+        .from('rooms')
+        .delete()
+        .eq('id', activeRoom.id);
+
+      if (error) throw error;
+
+      if (onRoomLeft) onRoomLeft(activeRoom.id);
+    } catch (err) {
+      setStatusFeedback({
+        type: 'error',
+        text: err?.message || 'No se pudo eliminar la sala.',
+      });
+      setDeletingRoom(false);
     }
   }
 
@@ -239,9 +280,25 @@ export default function RoomHubCard({
             <button
               type="button"
               className="btn-secondary"
-              onClick={() => setIsRenaming(true)}
+              onClick={() => {
+                setIsRenaming(true);
+                setConfirmDeleteRoom(false);
+              }}
             >
               Renombrar
+            </button>
+          )}
+
+          {isOwner && !confirmDeleteRoom && (
+            <button
+              type="button"
+              className="mini-btn is-danger"
+              onClick={() => {
+                setConfirmDeleteRoom(true);
+                setIsRenaming(false);
+              }}
+            >
+              Eliminar sala
             </button>
           )}
 
@@ -256,6 +313,33 @@ export default function RoomHubCard({
           )}
         </div>
       </div>
+
+      {confirmDeleteRoom && isOwner && (
+        <div className="form-alert is-error" role="alert">
+          <span>
+            ¿Seguro que quieres eliminar la sala «{activeRoom.name}»? Se borrarán todas sus listas,
+            fichas y reseñas de forma permanente.
+          </span>
+          <div className="hero-actions" style={{ marginTop: '8px' }}>
+            <button
+              type="button"
+              className="mini-btn is-danger"
+              disabled={deletingRoom}
+              onClick={handleDeleteRoom}
+            >
+              {deletingRoom ? 'Eliminando…' : 'Sí, eliminar sala'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={deletingRoom}
+              onClick={() => setConfirmDeleteRoom(false)}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {confirmLeave && !isOwner && (
         <div className="form-alert is-info">

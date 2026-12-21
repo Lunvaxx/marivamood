@@ -4,7 +4,7 @@ function renderSlimeAccessory(accessory, accentColor) {
   switch (accessory) {
     case 'bow':
       return (
-        <g transform="translate(132, 54) rotate(18)">
+        <g transform="translate(138, 72) rotate(18)">
           <path d="M0 0 L-16 -10 Q-20 0 -16 10 Z" fill="#ff7aa8" stroke="#fff" strokeWidth="1.5" />
           <path d="M0 0 L16 -10 Q20 0 16 10 Z" fill="#ff7aa8" stroke="#fff" strokeWidth="1.5" />
           <circle cx="0" cy="0" r="4.5" fill="#ffd1e2" stroke="#fff" strokeWidth="1.4" />
@@ -13,7 +13,7 @@ function renderSlimeAccessory(accessory, accentColor) {
 
     case 'sprout':
       return (
-        <g transform="translate(100, 44)">
+        <g transform="translate(100, 62)">
           <path d="M0 10 Q-2 -4 0 -14" stroke="#6ee7b7" strokeWidth="3.2" strokeLinecap="round" fill="none" />
           <path d="M0 -8 Q-14 -18 -18 -6 Q-10 -1 0 -8 Z" fill="#34d399" stroke="#ecfdf5" strokeWidth="1.3" />
           <path d="M0 -11 Q14 -21 18 -9 Q10 -4 0 -11 Z" fill="#6ee7b7" stroke="#ecfdf5" strokeWidth="1.3" />
@@ -22,21 +22,21 @@ function renderSlimeAccessory(accessory, accentColor) {
 
     case 'glasses':
       return (
-        <g transform="translate(100, 114)">
-          <circle cx="-22" cy="0" r="14" fill="rgba(255,255,255,0.14)" stroke="#f8fafc" strokeWidth="2.8" />
-          <circle cx="22" cy="0" r="14" fill="rgba(255,255,255,0.14)" stroke="#f8fafc" strokeWidth="2.8" />
-          <path d="M-8 0 Q0 -4 8 0" stroke="#f8fafc" strokeWidth="2.6" fill="none" />
-          <path d="M-28 -6 L-20 -10" stroke="rgba(255,255,255,0.65)" strokeWidth="1.8" strokeLinecap="round" />
-          <path d="M16 -6 L24 -10" stroke="rgba(255,255,255,0.65)" strokeWidth="1.8" strokeLinecap="round" />
+        <g transform="translate(100, 122)">
+          <circle cx="-24" cy="0" r="14" fill="rgba(255,255,255,0.14)" stroke="#f8fafc" strokeWidth="2.8" />
+          <circle cx="24" cy="0" r="14" fill="rgba(255,255,255,0.14)" stroke="#f8fafc" strokeWidth="2.8" />
+          <path d="M-10 0 Q0 -4 10 0" stroke="#f8fafc" strokeWidth="2.6" fill="none" />
+          <path d="M-30 -6 L-22 -10" stroke="rgba(255,255,255,0.65)" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M18 -6 L26 -10" stroke="rgba(255,255,255,0.65)" strokeWidth="1.8" strokeLinecap="round" />
         </g>
       );
 
     case '3d_glasses':
       return (
-        <g transform="translate(100, 114)">
-          <rect x="-38" y="-11" width="76" height="22" rx="6" fill="#f8fafc" />
-          <rect x="-33" y="-7" width="28" height="14" rx="3" fill="#38bdf8" fillOpacity="0.82" />
-          <rect x="5" y="-7" width="28" height="14" rx="3" fill="#fb7185" fillOpacity="0.82" />
+        <g transform="translate(100, 122)">
+          <rect x="-40" y="-11" width="80" height="22" rx="6" fill="#f8fafc" />
+          <rect x="-35" y="-7" width="30" height="14" rx="3" fill="#38bdf8" fillOpacity="0.82" />
+          <rect x="5" y="-7" width="30" height="14" rx="3" fill="#fb7185" fillOpacity="0.82" />
         </g>
       );
 
@@ -44,45 +44,45 @@ function renderSlimeAccessory(accessory, accentColor) {
       return (
         <g>
           <path
-            d="M44 106 C44 52, 156 52, 156 106"
+            d="M32 118 C32 64, 168 64, 168 118"
             fill="none"
             stroke="#e2e8f0"
             strokeWidth="7"
             strokeLinecap="round"
           />
-          <rect x="33" y="92" width="16" height="32" rx="8" fill={accentColor} stroke="#fff" strokeWidth="2" />
-          <rect x="151" y="92" width="16" height="32" rx="8" fill={accentColor} stroke="#fff" strokeWidth="2" />
+          <rect x="21" y="104" width="16" height="32" rx="8" fill={accentColor} stroke="#fff" strokeWidth="2" />
+          <rect x="163" y="104" width="16" height="32" rx="8" fill={accentColor} stroke="#fff" strokeWidth="2" />
         </g>
       );
 
     case 'beret':
       return (
-        <g transform="translate(96, 48) rotate(-10)">
-          <ellipse cx="0" cy="4" rx="36" ry="13" fill="#f43f5e" stroke="#ffe4e6" strokeWidth="1.8" />
-          <path d="M-2 -9 L2 -16" stroke="#ffe4e6" strokeWidth="2.5" strokeLinecap="round" />
+        <g transform="translate(96, 66) rotate(-10)">
+          <ellipse cx="0" cy="4" rx="38" ry="12" fill="#f43f5e" stroke="#ffe4e6" strokeWidth="1.8" />
+          <path d="M-2 -8 L2 -15" stroke="#ffe4e6" strokeWidth="2.5" strokeLinecap="round" />
         </g>
       );
 
     case 'sleep_cap':
       return (
-        <g transform="translate(102, 46)">
+        <g transform="translate(102, 64)">
           <path
-            d="M-32 10 Q0 -34 38 -8 Q24 6 34 18 Q10 10 -32 10 Z"
+            d="M-36 10 Q0 -30 42 -6 Q26 8 38 20 Q12 10 -36 10 Z"
             fill="#6366f1"
             stroke="#e0e7ff"
             strokeWidth="1.8"
           />
-          <circle cx="36" cy="20" r="6" fill="#fef08a" stroke="#fff" strokeWidth="1.4" />
+          <circle cx="40" cy="22" r="6" fill="#fef08a" stroke="#fff" strokeWidth="1.4" />
         </g>
       );
 
     case 'cat_ears':
       return (
         <g>
-          <path d="M56 72 L46 36 L80 56 Z" fill={accentColor} stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
-          <path d="M59 66 L53 45 L73 57 Z" fill="#fda4af" />
-          <path d="M144 72 L154 36 L120 56 Z" fill={accentColor} stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
-          <path d="M141 66 L147 45 L127 57 Z" fill="#fda4af" />
+          <path d="M48 88 L36 52 L74 72 Z" fill={accentColor} stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M51 82 L43 60 L67 73 Z" fill="#fda4af" />
+          <path d="M152 88 L164 52 L126 72 Z" fill={accentColor} stroke="#fff" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M149 82 L157 60 L133 73 Z" fill="#fda4af" />
         </g>
       );
 
@@ -90,8 +90,8 @@ function renderSlimeAccessory(accessory, accentColor) {
       return (
         <ellipse
           cx="100"
-          cy="30"
-          rx="32"
+          cy="48"
+          rx="34"
           ry="8"
           fill="none"
           stroke="#fde047"
@@ -102,7 +102,7 @@ function renderSlimeAccessory(accessory, accentColor) {
 
     case 'crown':
       return (
-        <g transform="translate(100, 42)">
+        <g transform="translate(100, 60)">
           <path
             d="M-24 10 L-28 -12 L-11 0 L0 -18 L11 0 L28 -12 L24 10 Z"
             fill="#facc15"
@@ -116,7 +116,7 @@ function renderSlimeAccessory(accessory, accentColor) {
 
     case 'celestial_crown':
       return (
-        <g transform="translate(100, 40)">
+        <g transform="translate(100, 58)">
           <ellipse cx="0" cy="-18" rx="34" ry="7" fill="none" stroke="#a5f3fc" strokeWidth="2" opacity="0.85" />
           <path
             d="M-26 12 L-30 -12 L-12 1 L0 -20 L12 1 L30 -12 L26 12 Z"
@@ -135,13 +135,13 @@ function renderSlimeAccessory(accessory, accentColor) {
       return (
         <g>
           <path
-            d="M46 144 Q100 160 154 144 L150 157 Q100 172 50 157 Z"
+            d="M32 148 Q100 164 168 148 L164 160 Q100 175 36 160 Z"
             fill="#fb7185"
             stroke="#ffe4e6"
             strokeWidth="1.6"
           />
           <path
-            d="M124 152 L134 176 L118 179 L112 154 Z"
+            d="M132 155 L142 178 L126 181 L120 157 Z"
             fill="#f43f5e"
             stroke="#ffe4e6"
             strokeWidth="1.5"
@@ -153,23 +153,23 @@ function renderSlimeAccessory(accessory, accentColor) {
     case 'sparkle_aura':
       return (
         <g fill="#fef08a" stroke="#ffffff" strokeWidth="1">
-          <path d="M36 68 L39 76 L47 79 L39 82 L36 90 L33 82 L25 79 L33 76 Z" />
-          <path d="M164 62 L166 68 L172 70 L166 72 L164 78 L162 72 L156 70 L162 68 Z" />
-          <circle cx="46" cy="144" r="3" />
-          <circle cx="156" cy="140" r="3.5" />
+          <path d="M24 80 L27 88 L35 91 L27 94 L24 102 L21 94 L13 91 L21 88 Z" />
+          <path d="M176 74 L178 80 L184 82 L178 84 L176 90 L174 84 L168 82 L174 80 Z" />
+          <circle cx="32" cy="152" r="3" />
+          <circle cx="170" cy="148" r="3.5" />
         </g>
       );
 
     case 'flower_crown':
       return (
-        <g transform="translate(100, 56)">
-          <path d="M-36 8 Q0 -6 36 8" stroke="#4ade80" strokeWidth="3.5" fill="none" strokeLinecap="round" />
-          <circle cx="-26" cy="4" r="6" fill="#f472b6" />
-          <circle cx="-26" cy="4" r="2.2" fill="#fef08a" />
+        <g transform="translate(100, 72)">
+          <path d="M-40 8 Q0 -6 40 8" stroke="#4ade80" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+          <circle cx="-28" cy="4" r="6" fill="#f472b6" />
+          <circle cx="-28" cy="4" r="2.2" fill="#fef08a" />
           <circle cx="0" cy="0" r="7" fill="#ffffff" />
           <circle cx="0" cy="0" r="2.6" fill="#facc15" />
-          <circle cx="26" cy="4" r="6" fill="#a78bfa" />
-          <circle cx="26" cy="4" r="2.2" fill="#fef08a" />
+          <circle cx="28" cy="4" r="6" fill="#a78bfa" />
+          <circle cx="28" cy="4" r="2.2" fill="#fef08a" />
         </g>
       );
 
@@ -181,7 +181,7 @@ function renderSlimeAccessory(accessory, accentColor) {
 export function SlimeFigure({
   palette,
   mood = 'happy',
-  size = 192,
+  size = 152,
   accessory = 'none',
   flipX = false,
   isGrabbed = false,
@@ -210,95 +210,82 @@ export function SlimeFigure({
       style={{
         background: 'transparent',
         filter: isGrabbed
-          ? 'drop-shadow(0 18px 28px rgba(0, 0, 0, 0.42))'
-          : 'drop-shadow(0 12px 24px rgba(0, 0, 0, 0.34))',
+          ? 'drop-shadow(0 16px 24px rgba(0, 0, 0, 0.38))'
+          : 'drop-shadow(0 10px 20px rgba(0, 0, 0, 0.30))',
         transform: flipX ? 'scaleX(-1)' : undefined,
       }}
     >
       <defs>
-        <radialGradient id={`slime-body-${uid}`} cx="36%" cy="28%" r="72%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
-          <stop offset="32%" stopColor={swatch} stopOpacity="0.95" />
+        <radialGradient id={`slime-body-${uid}`} cx="36%" cy="32%" r="70%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.46" />
+          <stop offset="34%" stopColor={swatch} stopOpacity="0.95" />
           <stop offset="100%" stopColor={accent} stopOpacity="1" />
         </radialGradient>
       </defs>
 
-      {/* Sombra en el suelo */}
+      {/* Sombra ancha bajo la base tipo Rimuru */}
       <ellipse
         cx="100"
-        cy="176"
-        rx={isGrabbed ? 34 : 58}
+        cy="173"
+        rx={isGrabbed ? 42 : 70}
         ry={isGrabbed ? 6 : 11}
         fill={isGrabbed ? 'rgba(0, 0, 0, 0.12)' : 'rgba(0, 0, 0, 0.28)'}
         style={{ transition: 'all 180ms ease' }}
       />
 
-      {/* Interrogación gelatinosa formada con su propio cuerpo */}
+      {/* Interrogación gelatinosa */}
       {questionTail && (
         <g className="slime-question-tail">
-          {/* Gancho superior del signo de interrogación */}
           <path
-            d="M153 56 C152 46, 163 41, 173 36 C187 28, 188 11, 170 9 C155 7, 143 16, 146 27 C148 33, 156 32, 157 26 C158 20, 164 18, 169 19 C174 20, 173 27, 164 32 C153 37, 144 44, 146 56 Z"
+            d="M158 70 C157 60, 168 55, 178 50 C192 42, 193 25, 175 23 C160 21, 148 30, 151 41 C153 47, 161 46, 162 40 C163 34, 169 32, 174 33 C179 34, 178 41, 169 46 C158 51, 149 58, 151 70 Z"
             fill={`url(#slime-body-${uid})`}
             stroke="rgba(255, 255, 255, 0.62)"
             strokeWidth="2.2"
             strokeLinejoin="round"
           />
-          {/* Brillo líquido en el arco de la interrogación */}
           <path
-            d="M157 14 Q168 12 176 18"
+            d="M162 28 Q173 26 181 32"
             stroke="rgba(255, 255, 255, 0.72)"
             strokeWidth="3.2"
             strokeLinecap="round"
           />
-          <circle cx="176" cy="25" r="2.1" fill="rgba(255, 255, 255, 0.65)" />
-
-          {/* Bolita inferior del signo unida a la cabeza */}
-          <circle
-            cx="149"
-            cy="66"
-            r="9"
-            fill={`url(#slime-body-${uid})`}
-            stroke="rgba(255, 255, 255, 0.62)"
-            strokeWidth="2.2"
-          />
-          <circle cx="146.5" cy="63" r="2.4" fill="rgba(255, 255, 255, 0.72)" />
+          <circle cx="154" cy="80" r="8.5" fill={`url(#slime-body-${uid})`} stroke="rgba(255, 255, 255, 0.62)" strokeWidth="2.2" />
         </g>
       )}
 
-      {/* Cuerpo gelatinoso principal */}
+      {/* Cuerpo gelatinoso ancho y bajito estilo Rimuru */}
       <path
-        d="M42 134 C38 88, 66 52, 100 52 C134 52, 162 88, 158 134 C155 162, 134 172, 100 172 C66 172, 45 162, 42 134 Z"
+        d="M26 142 C24 96, 56 68, 100 68 C144 68, 176 96, 174 142 C172 164, 146 170, 100 170 C54 170, 28 164, 26 142 Z"
         fill={`url(#slime-body-${uid})`}
-        stroke="rgba(255, 255, 255, 0.55)"
-        strokeWidth="2.5"
+        stroke="rgba(255, 255, 255, 0.58)"
+        strokeWidth="2.4"
       />
 
-      {/* Brillo especular superior */}
+      {/* Brillo especular suave */}
       <path
-        d="M66 74 Q82 62 102 64"
-        stroke="rgba(255, 255, 255, 0.65)"
+        d="M58 88 Q78 76 102 78"
+        stroke="rgba(255, 255, 255, 0.68)"
         strokeWidth="5"
         strokeLinecap="round"
       />
-      <circle cx="58" cy="86" r="3.2" fill="rgba(255, 255, 255, 0.55)" />
+      <circle cx="48" cy="100" r="3.2" fill="rgba(255, 255, 255, 0.58)" />
 
       {/* Mofletes */}
-      <ellipse cx={64 + faceX} cy={126 + faceY} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
-      <ellipse cx={136 + faceX} cy={126 + faceY} rx="8" ry="4.5" fill="rgba(255, 120, 160, 0.42)" />
+      <ellipse cx={58 + faceX} cy={133 + faceY} rx="9" ry="5" fill="rgba(255, 120, 160, 0.44)" />
+      <ellipse cx={142 + faceX} cy={133 + faceY} rx="9" ry="5" fill="rgba(255, 120, 160, 0.44)" />
 
-      {/* Ojos según el estado de ánimo */}
+      {/* Ojos */}
       {activeMood === 'thinking' ? (
         <>
           <path
-            d={`M${68 + eyeX * 0.5} ${109 + eyeY * 0.5} L${84 + eyeX * 0.5} ${114 + eyeY * 0.5} L${68 + eyeX * 0.5} ${119 + eyeY * 0.5}`}
+            d={`M${66 + eyeX * 0.5} ${116 + eyeY * 0.5} L${83 + eyeX * 0.5} ${121 + eyeY * 0.5} L${66 + eyeX * 0.5} ${126 + eyeY * 0.5}`}
             stroke="#1e1b2e"
             strokeWidth="3.2"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
           <path
-            d={`M${132 + eyeX * 0.5} ${109 + eyeY * 0.5} L${116 + eyeX * 0.5} ${114 + eyeY * 0.5} L${132 + eyeX * 0.5} ${119 + eyeY * 0.5}`}
+            d={`M${134 + eyeX * 0.5} ${116 + eyeY * 0.5} L${117 + eyeX * 0.5} ${121 + eyeY * 0.5} L${134 + eyeX * 0.5} ${126 + eyeY * 0.5}`}
             stroke="#1e1b2e"
             strokeWidth="3.2"
             strokeLinecap="round"
@@ -308,13 +295,13 @@ export function SlimeFigure({
       ) : activeMood === 'sleepy' ? (
         <>
           <path
-            d={`M${70 + eyeX * 0.7} ${114 + eyeY * 0.7} Q${78 + eyeX * 0.7} ${120 + eyeY * 0.7} ${86 + eyeX * 0.7} ${114 + eyeY * 0.7}`}
+            d={`M${68 + eyeX * 0.7} ${121 + eyeY * 0.7} Q${76 + eyeX * 0.7} ${127 + eyeY * 0.7} ${84 + eyeX * 0.7} ${121 + eyeY * 0.7}`}
             stroke="#1e1b2e"
             strokeWidth="3.2"
             strokeLinecap="round"
           />
           <path
-            d={`M${114 + eyeX * 0.7} ${114 + eyeY * 0.7} Q${122 + eyeX * 0.7} ${120 + eyeY * 0.7} ${130 + eyeX * 0.7} ${114 + eyeY * 0.7}`}
+            d={`M${116 + eyeX * 0.7} ${121 + eyeY * 0.7} Q${124 + eyeX * 0.7} ${127 + eyeY * 0.7} ${132 + eyeX * 0.7} ${121 + eyeY * 0.7}`}
             stroke="#1e1b2e"
             strokeWidth="3.2"
             strokeLinecap="round"
@@ -323,33 +310,33 @@ export function SlimeFigure({
       ) : activeMood === 'excited' ? (
         <>
           <path
-            d={`M${70 + eyeX * 0.7} ${116 + eyeY * 0.7} L${78 + eyeX * 0.7} ${108 + eyeY * 0.7} L${86 + eyeX * 0.7} ${116 + eyeY * 0.7}`}
+            d={`M${66 + eyeX * 0.7} ${123 + eyeY * 0.7} Q${76 + eyeX * 0.7} ${113 + eyeY * 0.7} ${86 + eyeX * 0.7} ${123 + eyeY * 0.7}`}
             stroke="#1e1b2e"
             strokeWidth="3.4"
             strokeLinecap="round"
-            strokeLinejoin="round"
+            fill="none"
           />
           <path
-            d={`M${114 + eyeX * 0.7} ${116 + eyeY * 0.7} L${122 + eyeX * 0.7} ${108 + eyeY * 0.7} L${130 + eyeX * 0.7} ${116 + eyeY * 0.7}`}
+            d={`M${114 + eyeX * 0.7} ${123 + eyeY * 0.7} Q${124 + eyeX * 0.7} ${113 + eyeY * 0.7} ${134 + eyeX * 0.7} ${123 + eyeY * 0.7}`}
             stroke="#1e1b2e"
             strokeWidth="3.4"
             strokeLinecap="round"
-            strokeLinejoin="round"
+            fill="none"
           />
         </>
       ) : (
         <>
-          <circle cx={78 + eyeX} cy={114 + eyeY} r="7.2" fill="#1e1b2e" />
-          <circle cx={80.2 + eyeX * 1.18} cy={111.2 + eyeY * 1.18} r="2.5" fill="#ffffff" />
-          <circle cx={122 + eyeX} cy={114 + eyeY} r="7.2" fill="#1e1b2e" />
-          <circle cx={124.2 + eyeX * 1.18} cy={111.2 + eyeY * 1.18} r="2.5" fill="#ffffff" />
+          <circle cx={76 + eyeX} cy={121 + eyeY} r="7" fill="#1e1b2e" />
+          <circle cx={78.2 + eyeX * 1.18} cy={118.2 + eyeY * 1.18} r="2.4" fill="#ffffff" />
+          <circle cx={124 + eyeX} cy={121 + eyeY} r="7" fill="#1e1b2e" />
+          <circle cx={126.2 + eyeX * 1.18} cy={118.2 + eyeY * 1.18} r="2.4" fill="#ffffff" />
         </>
       )}
 
       {/* Boquita */}
       {activeMood === 'thinking' ? (
         <path
-          d={`M${93 + faceX * 0.8} ${128 + faceY * 0.8} Q${100 + faceX * 0.8} ${124 + faceY * 0.8} ${107 + faceX * 0.8} ${128 + faceY * 0.8}`}
+          d={`M${93 + faceX * 0.8} ${134 + faceY * 0.8} Q${100 + faceX * 0.8} ${130 + faceY * 0.8} ${107 + faceX * 0.8} ${134 + faceY * 0.8}`}
           stroke="#1e1b2e"
           strokeWidth="2.8"
           strokeLinecap="round"
@@ -357,19 +344,19 @@ export function SlimeFigure({
         />
       ) : activeMood === 'excited' ? (
         <path
-          d={`M${92 + faceX * 0.8} ${126 + faceY * 0.8} Q${100 + faceX * 0.8} ${138 + faceY * 0.8} ${108 + faceX * 0.8} ${126 + faceY * 0.8} Z`}
+          d={`M${92 + faceX * 0.8} ${132 + faceY * 0.8} Q${100 + faceX * 0.8} ${143 + faceY * 0.8} ${108 + faceX * 0.8} ${132 + faceY * 0.8} Z`}
           fill="#1e1b2e"
         />
       ) : activeMood === 'calm' ? (
         <path
-          d={`M${94 + faceX * 0.8} ${128 + faceY * 0.8} L${106 + faceX * 0.8} ${128 + faceY * 0.8}`}
+          d={`M${94 + faceX * 0.8} ${134 + faceY * 0.8} L${106 + faceX * 0.8} ${134 + faceY * 0.8}`}
           stroke="#1e1b2e"
           strokeWidth="3"
           strokeLinecap="round"
         />
       ) : (
         <path
-          d={`M${92 + faceX * 0.8} ${126 + faceY * 0.8} Q${100 + faceX * 0.8} ${134 + faceY * 0.8} ${108 + faceX * 0.8} ${126 + faceY * 0.8}`}
+          d={`M${92 + faceX * 0.8} ${132 + faceY * 0.8} Q${100 + faceX * 0.8} ${140 + faceY * 0.8} ${108 + faceX * 0.8} ${132 + faceY * 0.8}`}
           stroke="#1e1b2e"
           strokeWidth="3"
           strokeLinecap="round"
@@ -377,7 +364,6 @@ export function SlimeFigure({
         />
       )}
 
-      {/* Accesorio equipado */}
       {renderSlimeAccessory(accessory, accent)}
     </svg>
   );
@@ -387,7 +373,7 @@ export default function SlimeMascot({
   palette,
   mood = 'happy',
   message = '',
-  size = 192,
+  size = 152,
   accessory = 'none',
   questionTail = false,
   lookOffset,
