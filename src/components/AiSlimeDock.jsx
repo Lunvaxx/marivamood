@@ -103,9 +103,24 @@ export default function AiSlimeDock({
   const [addingTitle, setAddingTitle] = useState('');
   const [catalogTitles, setCatalogTitles] = useState({});
   const [savingCatalogKey, setSavingCatalogKey] = useState('');
+  const [catalogErrorKey, setCatalogErrorKey] = useState('');
 
+  const dockRef = useRef(null);
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    function handleOutsidePointerDown(event) {
+      if (dockRef.current && !dockRef.current.contains(event.target)) {
+        setIsOpen(false);
+      }
+    }
+
+    document.addEventListener('pointerdown', handleOutsidePointerDown);
+    return () => document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
@@ -181,6 +196,7 @@ export default function AiSlimeDock({
     if (savingCatalogKey || catalogTitles[key]) return;
 
     setSavingCatalogKey(key);
+    setCatalogErrorKey('');
     try {
       const res = await apiFetch('/api/resolve', {
         method: 'POST',
@@ -203,7 +219,7 @@ export default function AiSlimeDock({
       }
       if (onMoodChange) onMoodChange('excited');
     } catch {
-      // Ignorar si hubo un corte puntual
+      setCatalogErrorKey(key);
     } finally {
       setSavingCatalogKey('');
     }
@@ -415,7 +431,7 @@ export default function AiSlimeDock({
   }
 
   return (
-    <div className="ai-slime-dock">
+    <div className="ai-slime-dock" ref={dockRef}>
       {isOpen && (
         <section
           className="liquid-card ai-dock-window"
@@ -477,6 +493,7 @@ export default function AiSlimeDock({
                       const catKey = titleKey(sug.category, sug.title);
                       const inGlobalCatalog = Boolean(catalogTitles[catKey]);
                       const isSavingCat = savingCatalogKey === catKey;
+                      const failedCat = catalogErrorKey === catKey;
 
                       return (
                         <div key={`${sug.title}_${idx}`} className="ai-dock-suggestion-card">
@@ -512,7 +529,9 @@ export default function AiSlimeDock({
                                   ? 'En catálogo'
                                   : isSavingCat
                                     ? 'Guardando…'
-                                    : '+ Al catálogo'}
+                                    : failedCat
+                                      ? 'Reintentar'
+                                      : '+ Al catálogo'}
                               </button>
                             )}
 

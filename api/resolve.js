@@ -1,4 +1,4 @@
-import { requireUser, sendJson } from './_lib/auth.js';
+import { getSupabaseAdmin, isSafeHttpUrl, requireUser } from './_lib/supabase.js';
 import { fetchPosterFallback } from './_lib/wikimedia.js';
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
@@ -14,21 +14,15 @@ const SERIES_QIDS = new Set([
   'Q5398426', 'Q15416', 'Q1259759', 'Q581714', 'Q63952888', 'Q217178', 'Q526877',
 ]);
 
+function sendJson(res, status, payload) {
+  return res.status(status).json(payload);
+}
+
 function cleanText(value, maxLen = 2000) {
   if (typeof value !== 'string') return null;
   const trimmed = value.replace(/\s+/g, ' ').trim();
   if (!trimmed) return null;
   return trimmed.slice(0, maxLen);
-}
-
-function isSafeHttpUrl(value) {
-  if (typeof value !== 'string') return false;
-  try {
-    const parsed = new URL(value);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-  } catch {
-    return false;
-  }
 }
 
 function normalizeYear(value) {
@@ -144,47 +138,12 @@ async function resolveWikipediaTitleToQid(title) {
   return typeof qid === 'string' && /^Q\d+$/.test(qid) ? qid : null;
 }
 
-async function supabaseServiceRest(path, { method = 'GET', body } = {}) {
-  const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(
-    /\/+$/,
-    ''
-  );
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceKey) {
-    throw new Error('MISSING_SUPABASE_URL_OR_SERVICE_ROLE_KEY');
-  }
-
-  const res = await fetch(`${supabaseUrl}/rest/v1/${path}`, {
-    method,
-    headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-
-  const text = await res.text();
-  let json = null;
-  try {
-    json = text ? JSON.parse(text) : null;
-  } catch {
-    json = { message: text };
-  }
-
-  if (!res.ok) {
-    throw new Error(json?.message || json?.error || `SUPABASE_HTTP_${res.status}`);
-  }
-  return json;
-}
-
 async function maybeAddToUserRoom(auth, body, catalogItem) {
   if (!body.add_to_room || !body.room_id || !catalogItem) return null;
 
   const { data: membership } = await auth.supabase
     .from('room_members')
-    .select('role')
+    .select('room_id')
     .eq('room_id', body.room_id)
     .eq('user_id', auth.user.id)
     .maybeSingle();
@@ -212,13 +171,14 @@ async function maybeAddToUserRoom(auth, body, catalogItem) {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
-    return sendJson(res, 405, { error: 'METHOD_NOT_ALLOWED' });
+    return sendJson(res, 405, { ok: false, error: 'METHOD_NOT_ALLOWED' });
   }
 
   const auth = await requireUser(req, res);
   if (!auth) return;
 
   const body = req.body || {};
+  const adminDb = getSupabaseAdmin();
 
   // 0. Comprobar qué títulos sugeridos por la IA ya están en el catálogo global
   if (body.action === 'check_catalog') {
@@ -233,18 +193,21 @@ export default async function handler(req, res) {
         if (!title || !category) continue;
 
         const cleanTitle = title.replace(/[(),%*"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
-        const rows = await supabaseServiceRest(
-          `global_catalog?or=(title.ilike.${encodeURIComponent(cleanTitle)},original_title.ilike.${encodeURIComponent(cleanTitle)})&category=eq.${category}&select=id,title,category&limit=1`
-        );
+        const { data: rows } = await adminDb
+          .from('global_catalog')
+          .select('id, title, category')
+          .eq('category', category)
+          .or(`title.ilike.${cleanTitle},original_title.ilike.${cleanTitle}`)
+          .limit(1);
 
         if (Array.isArray(rows) && rows.length > 0) {
           existing.push({ title, category });
         }
       }
 
-      return sendJson(res, 200, { existing });
+      return sendJson(res, 200, { ok: true, existing });
     } catch {
-      return sendJson(res, 200, { existing: [] });
+      return sendJson(res, 200, { ok: true, existing: [] });
     }
   }
 
@@ -262,9 +225,12 @@ export default async function handler(req, res) {
         if (!title || !category) continue;
 
         const cleanTitle = title.replace(/[(),%*"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
-        const existingRows = await supabaseServiceRest(
-          `global_catalog?or=(title.ilike.${encodeURIComponent(cleanTitle)},original_title.ilike.${encodeURIComponent(cleanTitle)})&category=eq.${category}&select=id,title&limit=1`
-        );
+        const { data: existingRows } = await adminDb
+          .from('global_catalog')
+          .select('id, title')
+          .eq('category', category)
+          .or(`title.ilike.${cleanTitle},original_title.ilike.${cleanTitle}`)
+          .limit(1);
 
         if (Array.isArray(existingRows) && existingRows.length > 0) {
           skipped += 1;
@@ -275,9 +241,9 @@ export default async function handler(req, res) {
         const year = Number.isFinite(Number(raw?.year)) ? Number(raw.year) : null;
         const synopsis = cleanText(raw?.synopsis, 1500);
 
-        const insertedRows = await supabaseServiceRest('global_catalog', {
-          method: 'POST',
-          body: {
+        const { data: inserted, error: insertErr } = await adminDb
+          .from('global_catalog')
+          .insert({
             source: 'ai_catalog',
             external_id: `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
             category,
@@ -289,17 +255,18 @@ export default async function handler(req, res) {
             cover_type: coverUrl ? 'wikidata_commons' : null,
             cover_url: coverUrl || null,
             created_by: auth.user.id,
-          },
-        });
+          })
+          .select('*')
+          .single();
 
-        if (insertedRows?.[0]) {
-          added.push(insertedRows[0]);
-        }
+        if (insertErr) throw insertErr;
+        if (inserted) added.push(inserted);
       }
 
-      return sendJson(res, 200, { added, skipped });
+      return sendJson(res, 200, { ok: true, added, skipped });
     } catch (err) {
       return sendJson(res, 500, {
+        ok: false,
         error: 'ENSURE_CATALOG_FAILED',
         detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
       });
@@ -316,10 +283,10 @@ export default async function handler(req, res) {
         .maybeSingle();
 
       if (profErr) {
-        return sendJson(res, 500, { error: 'PROFILE_CHECK_FAILED', detail: profErr.message });
+        return sendJson(res, 500, { ok: false, error: 'PROFILE_CHECK_FAILED', detail: profErr.message });
       }
       if (prof?.role !== 'admin') {
-        return sendJson(res, 403, { error: 'ADMIN_ONLY' });
+        return sendJson(res, 403, { ok: false, error: 'ADMIN_ONLY' });
       }
 
       const rawCover = cleanText(body.cover_url, 1500);
@@ -329,41 +296,45 @@ export default async function handler(req, res) {
       const category = body.category === 'series' ? 'series' : 'movie';
 
       if (!catalogId && !title) {
-        return sendJson(res, 400, { error: 'TITLE_OR_ID_REQUIRED' });
+        return sendJson(res, 400, { ok: false, error: 'TITLE_OR_ID_REQUIRED' });
       }
 
       let existing = null;
       if (catalogId) {
-        const rows = await supabaseServiceRest(
-          `global_catalog?id=eq.${encodeURIComponent(catalogId)}&select=*&limit=1`
-        );
-        existing = Array.isArray(rows) ? rows[0] : null;
+        const { data } = await adminDb
+          .from('global_catalog')
+          .select('*')
+          .eq('id', catalogId)
+          .maybeSingle();
+        existing = data || null;
       }
 
       if (!existing && title) {
-        const rows = await supabaseServiceRest(
-          `global_catalog?title=ilike.${encodeURIComponent(title)}&category=eq.${category}&select=*&limit=1`
-        );
-        existing = Array.isArray(rows) ? rows[0] : null;
+        const { data } = await adminDb
+          .from('global_catalog')
+          .select('*')
+          .ilike('title', title)
+          .eq('category', category)
+          .limit(1);
+        existing = Array.isArray(data) ? data[0] : null;
       }
 
       if (existing) {
-        const updatedRows = await supabaseServiceRest(
-          `global_catalog?id=eq.${encodeURIComponent(existing.id)}`,
-          {
-            method: 'PATCH',
-            body: {
-              cover_url: coverUrl,
-              cover_type: coverUrl ? 'custom_admin' : null,
-            },
-          }
-        );
-        return sendJson(res, 200, { item: updatedRows?.[0] || existing });
+        const { data: updated } = await adminDb
+          .from('global_catalog')
+          .update({
+            cover_url: coverUrl,
+            cover_type: coverUrl ? 'custom_admin' : null,
+          })
+          .eq('id', existing.id)
+          .select('*')
+          .single();
+        return sendJson(res, 200, { ok: true, item: updated || existing });
       }
 
-      const insertedRows = await supabaseServiceRest('global_catalog', {
-        method: 'POST',
-        body: {
+      const { data: inserted } = await adminDb
+        .from('global_catalog')
+        .insert({
           source: cleanText(body.source, 40) || 'wikidata',
           external_id: cleanText(body.external_id, 120) || `custom_${Date.now()}`,
           category,
@@ -379,12 +350,14 @@ export default async function handler(req, res) {
           cover_type: coverUrl ? 'custom_admin' : null,
           cover_url: coverUrl,
           created_by: auth.user.id,
-        },
-      });
+        })
+        .select('*')
+        .single();
 
-      return sendJson(res, 200, { item: insertedRows?.[0] || null });
+      return sendJson(res, 200, { ok: true, item: inserted || null });
     } catch (err) {
       return sendJson(res, 500, {
+        ok: false,
         error: 'SET_COVER_FAILED',
         detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
       });
@@ -395,7 +368,7 @@ export default async function handler(req, res) {
   const source = cleanText(body.source, 40) || 'wikidata';
   let externalId = cleanText(body.external_id, 160);
   if (!externalId) {
-    return sendJson(res, 400, { error: 'EXTERNAL_ID_REQUIRED' });
+    return sendJson(res, 400, { ok: false, error: 'EXTERNAL_ID_REQUIRED' });
   }
 
   try {
@@ -408,15 +381,19 @@ export default async function handler(req, res) {
           ? rawCover
           : await fetchPosterFallback(title, title, category);
 
-      const existingRows = await supabaseServiceRest(
-        `global_catalog?source=eq.${encodeURIComponent(source)}&external_id=eq.${encodeURIComponent(externalId)}&select=*&limit=1`
-      );
+      const { data: existingRows } = await adminDb
+        .from('global_catalog')
+        .select('*')
+        .eq('source', source)
+        .eq('external_id', externalId)
+        .limit(1);
+
       let catalogItem = Array.isArray(existingRows) ? existingRows[0] : null;
 
       if (!catalogItem) {
-        const insertedRows = await supabaseServiceRest('global_catalog', {
-          method: 'POST',
-          body: {
+        const { data: inserted } = await adminDb
+          .from('global_catalog')
+          .insert({
             source,
             external_id: externalId,
             category,
@@ -432,20 +409,21 @@ export default async function handler(req, res) {
             cover_url: coverUrl || null,
             wiki_url: isSafeHttpUrl(body.wiki_url) ? body.wiki_url : null,
             created_by: auth.user.id,
-          },
-        });
-        catalogItem = insertedRows?.[0] || null;
+          })
+          .select('*')
+          .single();
+        catalogItem = inserted || null;
       }
 
       const roomItem = await maybeAddToUserRoom(auth, body, catalogItem);
-      return sendJson(res, 200, { item: catalogItem, room_item: roomItem });
+      return sendJson(res, 200, { ok: true, item: catalogItem, room_item: roomItem });
     }
 
     // 4. Resolución clásica Wikidata / Wikipedia
     if (source === 'wikipedia' || !/^Q\d+$/i.test(externalId)) {
       const resolvedQid = await resolveWikipediaTitleToQid(externalId);
       if (!resolvedQid) {
-        return sendJson(res, 404, { error: 'ENTITY_NOT_FOUND' });
+        return sendJson(res, 404, { ok: false, error: 'ENTITY_NOT_FOUND' });
       }
       externalId = resolvedQid;
     } else {
@@ -455,7 +433,7 @@ export default async function handler(req, res) {
     const entities = await fetchWikidataEntities([externalId]);
     const entity = entities[externalId];
     if (!entity || entity.missing !== undefined) {
-      return sendJson(res, 404, { error: 'ENTITY_NOT_FOUND' });
+      return sendJson(res, 404, { ok: false, error: 'ENTITY_NOT_FOUND' });
     }
 
     const instanceIds = extractEntityIds(entity, 'P31');
@@ -533,40 +511,45 @@ export default async function handler(req, res) {
       created_by: auth.user.id,
     };
 
-    const existingRows = await supabaseServiceRest(
-      `global_catalog?source=eq.wikidata&external_id=eq.${encodeURIComponent(externalId)}&select=*&limit=1`
-    );
-    const existingCatalog = Array.isArray(existingRows) ? existingRows[0] : null;
+    const { data: existingRows } = await adminDb
+      .from('global_catalog')
+      .select('*')
+      .eq('source', 'wikidata')
+      .eq('external_id', externalId)
+      .limit(1);
 
+    const existingCatalog = Array.isArray(existingRows) ? existingRows[0] : null;
     let catalogItem = existingCatalog;
+
     if (existingCatalog) {
-      const updatedRows = await supabaseServiceRest(
-        `global_catalog?id=eq.${encodeURIComponent(existingCatalog.id)}`,
-        {
-          method: 'PATCH',
-          body: {
-            category: existingCatalog.category || category,
-            title: existingCatalog.title || title,
-            synopsis: existingCatalog.synopsis || synopsis,
-            genres: existingCatalog.genres?.length ? existingCatalog.genres : genres,
-            cover_url: existingCatalog.cover_url || coverUrl,
-            wiki_url: existingCatalog.wiki_url || catalogPayload.wiki_url,
-          },
-        }
-      );
-      catalogItem = updatedRows?.[0] || existingCatalog;
+      const { data: updated } = await adminDb
+        .from('global_catalog')
+        .update({
+          category: existingCatalog.category || category,
+          title: existingCatalog.title || title,
+          synopsis: existingCatalog.synopsis || synopsis,
+          genres: existingCatalog.genres?.length ? existingCatalog.genres : genres,
+          cover_url: existingCatalog.cover_url || coverUrl,
+          wiki_url: existingCatalog.wiki_url || catalogPayload.wiki_url,
+        })
+        .eq('id', existingCatalog.id)
+        .select('*')
+        .single();
+      catalogItem = updated || existingCatalog;
     } else {
-      const insertedRows = await supabaseServiceRest('global_catalog', {
-        method: 'POST',
-        body: catalogPayload,
-      });
-      catalogItem = insertedRows?.[0] || null;
+      const { data: inserted } = await adminDb
+        .from('global_catalog')
+        .insert(catalogPayload)
+        .select('*')
+        .single();
+      catalogItem = inserted || null;
     }
 
     const roomItem = await maybeAddToUserRoom(auth, body, catalogItem);
-    return sendJson(res, 200, { item: catalogItem, room_item: roomItem });
+    return sendJson(res, 200, { ok: true, item: catalogItem, room_item: roomItem });
   } catch (err) {
     return sendJson(res, 500, {
+      ok: false,
       error: 'RESOLVE_FAILED',
       detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
     });

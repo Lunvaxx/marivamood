@@ -8,19 +8,16 @@ function normalizeUsername(raw) {
 }
 
 export default function SettingsView({
-  mode, // 'settings' | 'customize'
+  mode,
   session,
   profile,
   paletteId,
   themeMode,
-  slimeCursorEnabled = true,
   manifestState,
   onSelectPalette,
   onSelectMode,
-  onToggleSlimeCursor,
   onCheckManifest,
   onProfileUpdated,
-  onBackToCabin,
 }) {
   const userId = session?.user?.id || '';
   const [displayNameInput, setDisplayNameInput] = useState(profile?.display_name || '');
@@ -232,10 +229,9 @@ export default function SettingsView({
           <div>
             <h2 className="panel-title">Personalizar cabaña y Slime</h2>
             <p className="panel-subtitle">
-              Elige entre modo Día o Noche, cambia la paleta de color y el cursor gelatinoso.
+              Elige entre modo Día o Noche y cambia la paleta de color.
             </p>
           </div>
-          
         </div>
 
         <div className="field-group">
@@ -254,26 +250,6 @@ export default function SettingsView({
               onClick={() => onSelectMode('day')}
             >
               Modo Día
-            </button>
-          </div>
-        </div>
-
-        <div className="field-group">
-          <span className="field-label">Cursor Slime en ordenador</span>
-          <div className="filter-pills">
-            <button
-              type="button"
-              className={`chip chip-btn ${slimeCursorEnabled ? 'is-active' : ''}`}
-              onClick={() => onToggleSlimeCursor && onToggleSlimeCursor(true)}
-            >
-              Cursor Slime activado
-            </button>
-            <button
-              type="button"
-              className={`chip chip-btn ${!slimeCursorEnabled ? 'is-active' : ''}`}
-              onClick={() => onToggleSlimeCursor && onToggleSlimeCursor(false)}
-            >
-              Cursor normal
             </button>
           </div>
         </div>
@@ -314,7 +290,6 @@ export default function SettingsView({
             Tu foto, nombre visible, @usuario legible y seguridad de la cuenta.
           </p>
         </div>
-        
       </div>
 
       {feedback && (

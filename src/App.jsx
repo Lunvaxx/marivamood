@@ -21,7 +21,6 @@ import AdminPanel from './components/AdminPanel.jsx';
 import SettingsView from './components/SettingsView.jsx';
 import UserMenu from './components/UserMenu.jsx';
 
-const CURSOR_PREF_KEY = 'marivamood_slime_cursor_v1';
 const TAPS_STORAGE_KEY = 'marivamood_slime_taps_v1';
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
@@ -145,13 +144,6 @@ export default function App() {
   const [spentCoins, setSpentCoins] = useState(0);
   const [dailyPetDays, setDailyPetDays] = useState([]);
   const [slimeMotion, setSlimeMotion] = useState(true);
-  const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => {
-    try {
-      return localStorage.getItem(CURSOR_PREF_KEY) !== 'off';
-    } catch {
-      return true;
-    }
-  });
   const [slimeTaps, setSlimeTaps] = useState(() => {
     try {
       return Number(localStorage.getItem(TAPS_STORAGE_KEY)) || 0;
@@ -166,7 +158,6 @@ export default function App() {
   });
 
   const userId = session?.user?.id || '';
-  const followCursor = Boolean(slimeCursorEnabled);
 
   const activePalette = useMemo(
     () => PALETTES.find((p) => p.id === paletteId) || PALETTES[0],
@@ -280,13 +271,12 @@ export default function App() {
       try {
         const { data: memberships, error: memErr } = await supabase
           .from('room_members')
-          .select('room_id, role, joined_at')
-          .eq('user_id', userId)
-          .order('joined_at', { ascending: true });
+          .select('*')
+          .eq('user_id', userId);
 
         if (memErr) throw memErr;
 
-        const ids = (memberships || []).map((m) => m.room_id).filter(Boolean);
+        const ids = [...new Set((memberships || []).map((m) => m.room_id).filter(Boolean))];
         if (ids.length === 0) {
           setRooms([]);
           setActiveRoomId('');
@@ -304,11 +294,14 @@ export default function App() {
         if (roomsErr) throw roomsErr;
 
         const roleByRoom = Object.fromEntries(
-          (memberships || []).map((m) => [m.room_id, m.role])
+          (memberships || []).map((m) => [m.room_id, m.role || 'member'])
         );
         const enriched = (roomsData || []).map((r) => ({
           ...r,
-          member_role: roleByRoom[r.id] || 'member',
+          member_role:
+            r.created_by === userId || r.owner_id === userId
+              ? 'owner'
+              : roleByRoom[r.id] || 'member',
         }));
 
         setRooms(enriched);
@@ -523,15 +516,6 @@ export default function App() {
     handleSelectMode(themeMode === 'night' ? 'day' : 'night');
   }
 
-  function handleToggleSlimeCursor(nextEnabled) {
-    setSlimeCursorEnabled(nextEnabled);
-    try {
-      localStorage.setItem(CURSOR_PREF_KEY, nextEnabled ? 'on' : 'off');
-    } catch {
-      // Ignoramos si no hay almacenamiento
-    }
-  }
-
   function handleSlimeTap() {
     setSlimeTaps(incrementSlimeTaps());
     setMood((prev) => {
@@ -668,13 +652,13 @@ export default function App() {
 
   return (
     <>
-      <SlimeCursor enabled={slimeCursorEnabled} />
+      <SlimeCursor enabled={true} />
       <CabinScene />
 
       {session && !isRecovery && (
         <RoamingSlime
           enabled={slimeMotion}
-          followCursor={followCursor}
+          followCursor={true}
           palette={activePalette}
           mood={mood}
           accessory={equippedAccessory}
@@ -957,11 +941,9 @@ export default function App() {
             profile={profile}
             paletteId={paletteId}
             themeMode={themeMode}
-            slimeCursorEnabled={slimeCursorEnabled}
             manifestState={manifestState}
             onSelectPalette={handleSelectPalette}
             onSelectMode={handleSelectMode}
-            onToggleSlimeCursor={handleToggleSlimeCursor}
             onCheckManifest={handleCheckManifest}
             onProfileUpdated={(updated) => setProfile(updated)}
           />

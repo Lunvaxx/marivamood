@@ -33,6 +33,79 @@ function mixRgb(c1, c2, t) {
   return [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
 }
 
+function cubicBezier1D(p0, p1, p2, p3, t) {
+  const inv = 1 - t;
+  return (
+    inv * inv * inv * p0 +
+    3 * inv * inv * t * p1 +
+    3 * inv * t * t * p2 +
+    t * t * t * p3
+  );
+}
+
+// Curva exacta del Slime de SlimeMascot.jsx (espacio 200x200) con leve ondulación orgánica
+function buildSlimeEdges(size) {
+  const k = size / 200;
+  const leftEdge = new Float32Array(size);
+  const rightEdge = new Float32Array(size);
+  leftEdge.fill(Number.NaN);
+  rightEdge.fill(Number.NaN);
+
+  const rightSamples = [];
+  const leftSamples = [];
+  const STEPS = 180;
+
+  for (let i = 0; i <= STEPS; i += 1) {
+    const t = i / STEPS;
+    // Mitad superior derecha: M100 52 C134 52, 162 88, 158 134
+    rightSamples.push({
+      x: cubicBezier1D(100, 134, 162, 158, t) * k,
+      y: cubicBezier1D(52, 52, 88, 134, t) * k,
+    });
+    // Mitad superior izquierda: M100 52 C66 52, 38 88, 42 134
+    leftSamples.push({
+      x: cubicBezier1D(100, 66, 38, 42, t) * k,
+      y: cubicBezier1D(52, 52, 88, 134, t) * k,
+    });
+  }
+
+  for (let i = 1; i <= STEPS; i += 1) {
+    const t = i / STEPS;
+    // Base inferior derecha: C155 162, 134 172, 100 172
+    rightSamples.push({
+      x: cubicBezier1D(158, 155, 134, 100, t) * k,
+      y: cubicBezier1D(134, 162, 172, 172, t) * k,
+    });
+    // Base inferior izquierda: C45 162, 66 172, 100 172
+    leftSamples.push({
+      x: cubicBezier1D(42, 45, 66, 100, t) * k,
+      y: cubicBezier1D(134, 162, 172, 172, t) * k,
+    });
+  }
+
+  function fillSide(samples, targetArr) {
+    for (let i = 0; i < samples.length - 1; i += 1) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      const yStart = Math.max(0, Math.floor(Math.min(a.y, b.y)));
+      const yEnd = Math.min(size - 1, Math.ceil(Math.max(a.y, b.y)));
+      for (let y = yStart; y <= yEnd; y += 1) {
+        const py = y + 0.5;
+        const denom = b.y - a.y;
+        const u = Math.abs(denom) < 1e-6 ? 0.5 : Math.max(0, Math.min(1, (py - a.y) / denom));
+        const xVal = a.x + (b.x - a.x) * u;
+        // Pequeña asimetría gelatinosa orgánica
+        const wobble = Math.sin(py / (13 * k)) * (1.3 * k);
+        targetArr[y] = xVal + wobble;
+      }
+    }
+  }
+
+  fillSide(leftSamples, leftEdge);
+  fillSide(rightSamples, rightEdge);
+  return { leftEdge, rightEdge, topY: 52 * k, botY: 172 * k };
+}
+
 function distToSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
   const dy = y2 - y1;
@@ -61,32 +134,6 @@ function roundedRectSdf(px, py, x, y, w, h, r) {
   return Math.hypot(ox, oy) + Math.min(Math.max(qx, qy), 0) - r;
 }
 
-function slimeSignedDist(px, py, s) {
-  const cx = 256 * s;
-  const topY = 148 * s;
-  const midY = 326 * s;
-  const botY = 402 * s;
-  const maxHalfW = 142 * s;
-
-  if (py < topY) {
-    return Math.hypot(px - cx, py - topY);
-  }
-  if (py > botY) {
-    return Math.hypot(px - cx, py - botY);
-  }
-
-  let halfW = 0;
-  if (py <= midY) {
-    const t = Math.max(0, Math.min(1, (py - topY) / (midY - topY)));
-    halfW = maxHalfW * Math.pow(Math.sin(t * Math.PI * 0.5), 0.78);
-  } else {
-    const t = Math.max(0, Math.min(1, (py - midY) / (botY - midY)));
-    halfW = maxHalfW * Math.sqrt(Math.max(0, 1 - t * t));
-  }
-
-  return Math.abs(px - cx) - halfW;
-}
-
 function fourPointStarAlpha(px, py, cx, cy, outerR, innerR) {
   const dx = Math.abs(px - cx);
   const dy = Math.abs(py - cy);
@@ -110,10 +157,11 @@ function heartAlpha(px, py, cx, cy, size) {
 
 function renderPngBuffer(size, config) {
   const rgba = new Uint8Array(size * size * 4);
-  const s = size / 512;
+  const k = size / 200;
   const slime = SLIME_COLORS[config.color] || SLIME_COLORS.mint;
   const bg = BG_THEMES[config.bg] || BG_THEMES.forest;
   const isLightBg = config.bg === 'cream';
+  const { leftEdge, rightEdge, topY, botY } = buildSlimeEdges(size);
 
   function blend(idx, r, g, b, a) {
     if (a <= 0) return;
@@ -127,239 +175,244 @@ function renderPngBuffer(size, config) {
 
   for (let y = 0; y < size; y += 1) {
     const py = y + 0.5;
+    const lX = leftEdge[y];
+    const rX = rightEdge[y];
+    const hasRow = !Number.isNaN(lX) && !Number.isNaN(rX);
+
     for (let x = 0; x < size; x += 1) {
       const px = x + 0.5;
       const idx = (y * size + x) * 4;
 
       // 1. Fondo redondeado
-      const bgDist = roundedRectSdf(px, py, 0, 0, size, size, 112 * s);
+      const bgDist = roundedRectSdf(px, py, 0, 0, size, size, 44 * k);
       if (bgDist > 1.2) continue;
       const bgAlpha = bgDist <= -0.6 ? 1 : Math.max(0, Math.min(1, 0.5 - bgDist));
 
       const gradT = (px + py) / (2 * size);
       const baseBg = mixRgb(bg.top, bg.bottom, gradT);
-      const auraDist = Math.hypot(px - 256 * s, py - 270 * s);
-      const auraT = Math.max(0, 1 - auraDist / (230 * s)) * 0.28;
+      const auraDist = Math.hypot(px - 100 * k, py - 114 * k);
+      const auraT = Math.max(0, 1 - auraDist / (92 * k)) * 0.28;
       const finalBg = mixRgb(baseBg, bg.accent, auraT);
       blend(idx, finalBg[0], finalBg[1], finalBg[2], bgAlpha);
 
       // 2. Efectos de fondo
       if (config.effect === 'neon_ring') {
-        const ringDist = Math.abs(roundedRectSdf(px, py, 26 * s, 26 * s, 460 * s, 460 * s, 92 * s));
-        if (ringDist < 14 * s) {
-          const glow = Math.pow(1 - ringDist / (14 * s), 1.8) * 0.9;
+        const ringDist = Math.abs(roundedRectSdf(px, py, 10 * k, 10 * k, 180 * k, 180 * k, 36 * k));
+        if (ringDist < 5.5 * k) {
+          const glow = Math.pow(1 - ringDist / (5.5 * k), 1.8) * 0.9;
           blend(idx, bg.accent[0], bg.accent[1], bg.accent[2], glow * bgAlpha);
         }
       } else if (config.effect === 'stars') {
         const starCol = isLightBg ? [217, 119, 6] : [254, 240, 138];
         const st =
-          fourPointStarAlpha(px, py, 94 * s, 108 * s, 19 * s, 6 * s) +
-          fourPointStarAlpha(px, py, 416 * s, 116 * s, 23 * s, 7 * s) +
-          fourPointStarAlpha(px, py, 84 * s, 360 * s, 15 * s, 5 * s) +
-          fourPointStarAlpha(px, py, 424 * s, 344 * s, 17 * s, 5 * s);
+          fourPointStarAlpha(px, py, 34 * k, 40 * k, 7.5 * k, 2.3 * k) +
+          fourPointStarAlpha(px, py, 166 * k, 44 * k, 9 * k, 2.8 * k) +
+          fourPointStarAlpha(px, py, 30 * k, 144 * k, 6 * k, 2 * k) +
+          fourPointStarAlpha(px, py, 168 * k, 138 * k, 7 * k, 2.2 * k);
         if (st > 0) blend(idx, starCol[0], starCol[1], starCol[2], st * bgAlpha);
       } else if (config.effect === 'hearts') {
         const ht =
-          heartAlpha(px, py, 96 * s, 120 * s, 26 * s) +
-          heartAlpha(px, py, 416 * s, 130 * s, 30 * s) +
-          heartAlpha(px, py, 92 * s, 354 * s, 22 * s) +
-          heartAlpha(px, py, 418 * s, 352 * s, 24 * s);
+          heartAlpha(px, py, 36 * k, 44 * k, 10 * k) +
+          heartAlpha(px, py, 164 * k, 48 * k, 12 * k) +
+          heartAlpha(px, py, 34 * k, 142 * k, 9 * k) +
+          heartAlpha(px, py, 166 * k, 140 * k, 10 * k);
         if (ht > 0) blend(idx, 251, 113, 133, ht * bgAlpha);
       } else if (config.effect === 'sparkles') {
         const dots = [
-          [88, 102, 7],
-          [130, 74, 4.5],
-          [414, 96, 8],
-          [386, 138, 4.5],
-          [82, 348, 6.5],
-          [426, 336, 7],
-          [256, 62, 5.5],
+          [34, 38, 2.8],
+          [52, 28, 1.8],
+          [164, 36, 3.2],
+          [152, 54, 1.8],
+          [30, 138, 2.6],
+          [168, 134, 2.8],
+          [100, 22, 2.2],
         ];
         for (const [dx, dy, dr] of dots) {
-          const dd = Math.hypot(px - dx * s, py - dy * s);
-          if (dd <= dr * s + 1) {
-            const a = Math.max(0, Math.min(1, dr * s + 0.5 - dd)) * 0.65;
+          const dd = Math.hypot(px - dx * k, py - dy * k);
+          if (dd <= dr * k + 1) {
+            const a = Math.max(0, Math.min(1, dr * k + 0.5 - dd)) * 0.65;
             if (isLightBg) blend(idx, 21, 128, 61, a);
             else blend(idx, 255, 255, 255, a);
           }
         }
       }
 
-      // 3. Sombra bajo el Slime
-      const shNorm = Math.hypot((px - 256 * s) / (134 * s), (py - 416 * s) / (20 * s));
+      // 3. Sombra bajo el Slime (idéntica a SlimeMascot.jsx)
+      const shNorm = Math.hypot((px - 100 * k) / (58 * k), (py - 174 * k) / (10 * k));
       if (shNorm <= 1.08) {
-        const shAlpha = Math.max(0, Math.min(1, (1.08 - shNorm) * 8)) * (isLightBg ? 0.2 : 0.44);
+        const shAlpha = Math.max(0, Math.min(1, (1.08 - shNorm) * 8)) * (isLightBg ? 0.2 : 0.42);
         blend(idx, 8, 12, 20, shAlpha);
       }
 
-      // 4. Accesorios traseros (orejas de gato / gorro mago)
+      // 4. Accesorios traseros (coordenadas exactas de SlimeMascot.jsx)
       if (config.acc === 'cat_ears') {
-        const inLeft = pointInTriangle(px, py, 156 * s, 198 * s, 172 * s, 114 * s, 222 * s, 162 * s);
-        const inRight = pointInTriangle(px, py, 356 * s, 198 * s, 340 * s, 114 * s, 290 * s, 162 * s);
+        const inLeft = pointInTriangle(px, py, 56 * k, 72 * k, 46 * k, 36 * k, 80 * k, 56 * k);
+        const inRight = pointInTriangle(px, py, 144 * k, 72 * k, 154 * k, 36 * k, 120 * k, 56 * k);
         if (inLeft || inRight) {
-          blend(idx, 30, 41, 59, 1);
-          const inLeftInner = pointInTriangle(px, py, 168 * s, 186 * s, 177 * s, 134 * s, 208 * s, 164 * s);
-          const inRightInner = pointInTriangle(px, py, 344 * s, 186 * s, 335 * s, 134 * s, 304 * s, 164 * s);
+          blend(idx, slime.dark[0], slime.dark[1], slime.dark[2], 1);
+          const inLeftInner = pointInTriangle(px, py, 59 * k, 66 * k, 53 * k, 45 * k, 73 * k, 57 * k);
+          const inRightInner = pointInTriangle(px, py, 141 * k, 66 * k, 147 * k, 45 * k, 127 * k, 57 * k);
           if (inLeftInner || inRightInner) {
-            blend(idx, 251, 113, 133, 1);
+            blend(idx, 253, 164, 175, 1);
           }
         }
       } else if (config.acc === 'wizard_hat') {
-        const brimNorm = Math.hypot((px - 256 * s) / (118 * s), (py - 156 * s) / (22 * s));
-        const inCone = pointInTriangle(px, py, 182 * s, 154 * s, 266 * s, 58 * s, 328 * s, 154 * s);
+        const brimNorm = Math.hypot((px - 100 * k) / (46 * k), (py - 56 * k) / (9 * k));
+        const inCone = pointInTriangle(px, py, 70 * k, 55 * k, 104 * k, 18 * k, 130 * k, 55 * k);
         if (brimNorm <= 1 || inCone) {
           blend(idx, 76, 29, 149, 1);
-          if (inCone && py >= 136 * s && py <= 150 * s) {
+          if (inCone && py >= 48 * k && py <= 54 * k) {
             blend(idx, 250, 204, 21, 1);
           }
-          const hatStar = fourPointStarAlpha(px, py, 258 * s, 108 * s, 13 * s, 4 * s);
+          const hatStar = fourPointStarAlpha(px, py, 101 * k, 38 * k, 5 * k, 1.6 * k);
           if (hatStar > 0) blend(idx, 254, 240, 138, hatStar);
         }
       } else if (config.acc === 'crown') {
-        const c1 = pointInTriangle(px, py, 194 * s, 154 * s, 208 * s, 94 * s, 242 * s, 154 * s);
-        const c2 = pointInTriangle(px, py, 224 * s, 154 * s, 256 * s, 84 * s, 288 * s, 154 * s);
-        const c3 = pointInTriangle(px, py, 270 * s, 154 * s, 304 * s, 94 * s, 318 * s, 154 * s);
+        const c1 = pointInTriangle(px, py, 76 * k, 54 * k, 72 * k, 32 * k, 92 * k, 54 * k);
+        const c2 = pointInTriangle(px, py, 86 * k, 54 * k, 100 * k, 26 * k, 114 * k, 54 * k);
+        const c3 = pointInTriangle(px, py, 108 * k, 54 * k, 128 * k, 32 * k, 124 * k, 54 * k);
         if (c1 || c2 || c3) {
           blend(idx, 250, 204, 21, 1);
-          if (Math.hypot(px - 256 * s, py - 134 * s) <= 7 * s) {
-            blend(idx, 244, 63, 94, 1);
+          if (Math.hypot(px - 100 * k, py - 44 * k) <= 2.8 * k) {
+            blend(idx, 251, 113, 133, 1);
           }
         }
       } else if (config.acc === 'sprout') {
-        const stemDist = distToSegment(px, py, 256 * s, 154 * s, 258 * s, 96 * s);
-        if (stemDist <= 5.5 * s) blend(idx, 21, 128, 61, 1);
-        const leaf1 = Math.hypot((px - 234 * s) / (24 * s), (py - 102 * s) / (12 * s));
-        const leaf2 = Math.hypot((px - 280 * s) / (24 * s), (py - 102 * s) / (12 * s));
-        if (leaf1 <= 1 || leaf2 <= 1) blend(idx, 74, 222, 128, 1);
+        const stemDist = distToSegment(px, py, 100 * k, 54 * k, 100 * k, 30 * k);
+        if (stemDist <= 2.4 * k) blend(idx, 52, 211, 153, 1);
+        const leaf1 = Math.hypot((px - 89 * k) / (10 * k), (py - 34 * k) / (5 * k));
+        const leaf2 = Math.hypot((px - 111 * k) / (10 * k), (py - 31 * k) / (5 * k));
+        if (leaf1 <= 1 || leaf2 <= 1) blend(idx, 110, 231, 183, 1);
       } else if (config.acc === 'bow') {
-        const b1 = Math.hypot((px - 228 * s) / (28 * s), (py - 142 * s) / (17 * s));
-        const b2 = Math.hypot((px - 284 * s) / (28 * s), (py - 142 * s) / (17 * s));
-        if (b1 <= 1 || b2 <= 1) blend(idx, 244, 63, 94, 1);
-        if (Math.hypot(px - 256 * s, py - 142 * s) <= 12 * s) blend(idx, 255, 228, 230, 1);
+        const b1 = pointInTriangle(px, py, 132 * k, 54 * k, 116 * k, 44 * k, 116 * k, 64 * k);
+        const b2 = pointInTriangle(px, py, 132 * k, 54 * k, 148 * k, 44 * k, 148 * k, 64 * k);
+        if (b1 || b2) blend(idx, 255, 122, 168, 1);
+        if (Math.hypot(px - 132 * k, py - 54 * k) <= 4.5 * k) blend(idx, 255, 209, 226, 1);
       }
 
-      // 5. Cuerpo del Slime
-      const bodyDist = slimeSignedDist(px, py, s);
+      // 5. Cuerpo gelatinoso del Slime (silueta orgánica ancha de SlimeMascot.jsx)
+      let bodyDist = 999;
+      if (hasRow) {
+        const horizDist = Math.max(lX - px, px - rX);
+        const vertDist = Math.max(topY - py, py - botY);
+        bodyDist = Math.max(horizDist, vertDist);
+      }
+
       if (bodyDist <= 1.2) {
         const bodyAlpha = bodyDist <= -0.6 ? 1 : Math.max(0, Math.min(1, 0.5 - bodyDist));
         let bodyRgb;
 
         if (config.style === 'split_crimson') {
-          if (px < 256 * s) {
-            const t = (py - 148 * s) / (254 * s);
-            bodyRgb = mixRgb([71, 85, 105], [15, 23, 42], t);
-          } else {
-            const t = (py - 148 * s) / (254 * s);
-            bodyRgb = mixRgb([251, 113, 133], [159, 18, 57], t);
-          }
-        } else if (config.style === 'split_pastel') {
-          const t = (py - 148 * s) / (254 * s);
+          const t = (py - topY) / (botY - topY);
           bodyRgb =
-            px < 256 * s
+            px < 100 * k
+              ? mixRgb([71, 85, 105], [15, 23, 42], t)
+              : mixRgb([251, 113, 133], [159, 18, 57], t);
+        } else if (config.style === 'split_pastel') {
+          const t = (py - topY) / (botY - topY);
+          bodyRgb =
+            px < 100 * k
               ? mixRgb([167, 243, 208], [16, 185, 129], t)
               : mixRgb([243, 232, 255], [168, 85, 247], t);
         } else if (config.style === 'galaxy') {
-          const t = ((px - 114 * s) + (py - 148 * s)) / (538 * s);
+          const t = ((px - 40 * k) + (py - 52 * k)) / (240 * k);
           bodyRgb =
             t < 0.5
               ? mixRgb([56, 189, 248], [168, 85, 247], t * 2)
               : mixRgb([168, 85, 247], [236, 72, 153], (t - 0.5) * 2);
         } else {
-          const rad = Math.hypot(px - 214 * s, py - 196 * s) / (196 * s);
+          const rad = Math.hypot(px - 74 * k, py - 74 * k) / (105 * k);
           bodyRgb =
-            rad < 0.55
-              ? mixRgb(slime.light, slime.main, rad / 0.55)
-              : mixRgb(slime.main, slime.dark, (rad - 0.55) / 0.45);
+            rad < 0.45
+              ? mixRgb(slime.light, slime.main, rad / 0.45)
+              : mixRgb(slime.main, slime.dark, (rad - 0.45) / 0.55);
         }
 
         blend(idx, bodyRgb[0], bodyRgb[1], bodyRgb[2], bodyAlpha);
 
-        // Estrellitas dentro si es Galaxia
         if (config.style === 'galaxy') {
           const gStars =
-            fourPointStarAlpha(px, py, 182 * s, 240 * s, 11 * s, 3 * s) +
-            fourPointStarAlpha(px, py, 330 * s, 226 * s, 9 * s, 3 * s) +
-            fourPointStarAlpha(px, py, 256 * s, 360 * s, 10 * s, 3 * s);
+            fourPointStarAlpha(px, py, 66 * k, 92 * k, 4.5 * k, 1.3 * k) +
+            fourPointStarAlpha(px, py, 136 * k, 88 * k, 4 * k, 1.2 * k) +
+            fourPointStarAlpha(px, py, 100 * k, 152 * k, 4.2 * k, 1.2 * k);
           if (gStars > 0) blend(idx, 255, 255, 255, gStars * 0.85 * bodyAlpha);
         }
 
-        // Brillo gelatinoso superior
-        const angle = (24 * Math.PI) / 180;
-        const dx = px - 192 * s;
-        const dy = py - 206 * s;
-        const rx = dx * Math.cos(angle) - dy * Math.sin(angle);
-        const ry = dx * Math.sin(angle) + dy * Math.cos(angle);
-        const shineNorm = Math.hypot(rx / (38 * s), ry / (16 * s));
-        if (shineNorm <= 1.05) {
-          const shA = Math.max(0, Math.min(1, (1.05 - shineNorm) * 6)) * 0.44;
+        // Brillo especular superior idéntico a SlimeMascot.jsx
+        const shineDist = distToSegment(px, py, 66 * k, 74 * k, 98 * k, 64 * k);
+        if (shineDist <= 3.2 * k) {
+          const shA = Math.max(0, Math.min(1, (3.2 * k - shineDist) / (1.4 * k))) * 0.62;
           blend(idx, 255, 255, 255, shA * bodyAlpha);
         }
+        if (Math.hypot(px - 58 * k, py - 86 * k) <= 3.2 * k) {
+          blend(idx, 255, 255, 255, 0.55 * bodyAlpha);
+        }
 
-        // Borde luminoso sutil
-        if (bodyDist > -4.5 * s) {
-          blend(idx, 255, 255, 255, 0.24 * bodyAlpha);
+        // Borde luminoso gelatinoso
+        if (bodyDist > -2.4 * k) {
+          blend(idx, 255, 255, 255, 0.34 * bodyAlpha);
         }
       }
 
-      // 6. Cascos gamer por encima
+      // 6. Cascos gamer
       if (config.acc === 'headphones') {
-        const bandDist = Math.abs(Math.hypot(px - 256 * s, py - 260 * s) - 144 * s);
-        if (py < 268 * s && bandDist <= 8.5 * s) {
-          blend(idx, 30, 41, 59, 1);
+        const bandDist = Math.abs(Math.hypot(px - 100 * k, py - 104 * k) - 56 * k);
+        if (py < 108 * k && bandDist <= 3.6 * k) {
+          blend(idx, 226, 232, 240, 1);
         }
-        const leftCup = roundedRectSdf(px, py, 94 * s, 236 * s, 32 * s, 74 * s, 14 * s);
-        const rightCup = roundedRectSdf(px, py, 386 * s, 236 * s, 32 * s, 74 * s, 14 * s);
+        const leftCup = roundedRectSdf(px, py, 33 * k, 92 * k, 16 * k, 32 * k, 8 * k);
+        const rightCup = roundedRectSdf(px, py, 151 * k, 92 * k, 16 * k, 32 * k, 8 * k);
         if (leftCup <= 0.6 || rightCup <= 0.6) {
-          blend(idx, 56, 189, 248, 1);
+          blend(idx, slime.main[0], slime.main[1], slime.main[2], 1);
         }
       }
 
       // 7. Mofletes
-      const cheekL = Math.hypot((px - 172 * s) / (19 * s), (py - 308 * s) / (11 * s));
-      const cheekR = Math.hypot((px - 340 * s) / (19 * s), (py - 308 * s) / (11 * s));
+      const cheekL = Math.hypot((px - 64 * k) / (8.5 * k), (py - 126 * k) / (4.8 * k));
+      const cheekR = Math.hypot((px - 136 * k) / (8.5 * k), (py - 126 * k) / (4.8 * k));
       if (cheekL <= 1 || cheekR <= 1) {
-        blend(idx, 244, 114, 182, 0.5);
+        blend(idx, 255, 120, 160, 0.45);
       }
 
-      // 8. Ojos y expresión
-      const faceCol = [15, 23, 42];
+      // 8. Ojos y expresión (coordenadas exactas de SlimeMascot.jsx)
+      const faceCol = [30, 27, 46];
       if (config.exp === 'excited') {
         const e1 = Math.min(
-          distToSegment(px, py, 188 * s, 292 * s, 208 * s, 270 * s),
-          distToSegment(px, py, 208 * s, 270 * s, 228 * s, 292 * s)
+          distToSegment(px, py, 70 * k, 116 * k, 78 * k, 108 * k),
+          distToSegment(px, py, 78 * k, 108 * k, 86 * k, 116 * k)
         );
         const e2 = Math.min(
-          distToSegment(px, py, 284 * s, 292 * s, 304 * s, 270 * s),
-          distToSegment(px, py, 304 * s, 270 * s, 324 * s, 292 * s)
+          distToSegment(px, py, 114 * k, 116 * k, 122 * k, 108 * k),
+          distToSegment(px, py, 122 * k, 108 * k, 130 * k, 116 * k)
         );
-        if (Math.min(e1, e2) <= 5.5 * s) blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
+        if (Math.min(e1, e2) <= 2.4 * k) blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
       } else if (config.exp === 'wink') {
-        const dLeft = Math.hypot(px - 208 * s, py - 284 * s);
-        if (dLeft <= 17.5 * s) {
+        const dLeft = Math.hypot(px - 78 * k, py - 114 * k);
+        if (dLeft <= 7.2 * k) {
           blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
-          if (Math.hypot(px - 203 * s, py - 278 * s) <= 6 * s) blend(idx, 255, 255, 255, 1);
+          if (Math.hypot(px - 80.2 * k, py - 111.2 * k) <= 2.5 * k) blend(idx, 255, 255, 255, 1);
         }
         const eRight = Math.min(
-          distToSegment(px, py, 284 * s, 288 * s, 304 * s, 272 * s),
-          distToSegment(px, py, 304 * s, 272 * s, 324 * s, 288 * s)
+          distToSegment(px, py, 114 * k, 116 * k, 122 * k, 108 * k),
+          distToSegment(px, py, 122 * k, 108 * k, 130 * k, 116 * k)
         );
-        if (eRight <= 5.5 * s) blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
+        if (eRight <= 2.4 * k) blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
       } else if (config.exp === 'love') {
-        const h1 = heartAlpha(px, py, 208 * s, 288 * s, 24 * s);
-        const h2 = heartAlpha(px, py, 304 * s, 288 * s, 24 * s);
+        const h1 = heartAlpha(px, py, 78 * k, 115 * k, 9.5 * k);
+        const h2 = heartAlpha(px, py, 122 * k, 115 * k, 9.5 * k);
         if (h1 > 0 || h2 > 0) blend(idx, 244, 63, 94, Math.max(h1, h2));
       } else if (config.exp === 'sleepy') {
-        const s1 = distToSegment(px, py, 192 * s, 284 * s, 224 * s, 284 * s);
-        const s2 = distToSegment(px, py, 288 * s, 284 * s, 320 * s, 284 * s);
-        if (Math.min(s1, s2) <= 5.5 * s) blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
+        const s1 = distToSegment(px, py, 70 * k, 115 * k, 86 * k, 115 * k);
+        const s2 = distToSegment(px, py, 114 * k, 115 * k, 130 * k, 115 * k);
+        if (Math.min(s1, s2) <= 2.4 * k) blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
       } else {
-        const dLeft = Math.hypot(px - 208 * s, py - 284 * s);
-        const dRight = Math.hypot(px - 304 * s, py - 284 * s);
-        if (dLeft <= 17.5 * s || dRight <= 17.5 * s) {
+        const dLeft = Math.hypot(px - 78 * k, py - 114 * k);
+        const dRight = Math.hypot(px - 122 * k, py - 114 * k);
+        if (dLeft <= 7.2 * k || dRight <= 7.2 * k) {
           blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
           if (
-            Math.hypot(px - 203 * s, py - 278 * s) <= 6 * s ||
-            Math.hypot(px - 299 * s, py - 278 * s) <= 6 * s
+            Math.hypot(px - 80.2 * k, py - 111.2 * k) <= 2.5 * k ||
+            Math.hypot(px - 124.2 * k, py - 111.2 * k) <= 2.5 * k
           ) {
             blend(idx, 255, 255, 255, 1);
           }
@@ -368,30 +421,30 @@ function renderPngBuffer(size, config) {
 
       // Gafas cool sobre los ojos
       if (config.acc === 'cool_glasses') {
-        const gL = roundedRectSdf(px, py, 166 * s, 260 * s, 78 * s, 44 * s, 12 * s);
-        const gR = roundedRectSdf(px, py, 268 * s, 260 * s, 78 * s, 44 * s, 12 * s);
-        const bridge = px >= 240 * s && px <= 272 * s && py >= 272 * s && py <= 282 * s;
+        const gL = roundedRectSdf(px, py, 60 * k, 104 * k, 34 * k, 19 * k, 5 * k);
+        const gR = roundedRectSdf(px, py, 106 * k, 104 * k, 34 * k, 19 * k, 5 * k);
+        const bridge = px >= 93 * k && px <= 107 * k && py >= 109 * k && py <= 114 * k;
         if (gL <= 0.5 || gR <= 0.5 || bridge) {
-          blend(idx, 9, 13, 22, 1);
-          const ref1 = distToSegment(px, py, 182 * s, 294 * s, 202 * s, 268 * s);
-          const ref2 = distToSegment(px, py, 284 * s, 294 * s, 304 * s, 268 * s);
-          if (Math.min(ref1, ref2) <= 2.5 * s) blend(idx, 255, 255, 255, 0.45);
+          blend(idx, 15, 23, 42, 1);
+          const ref1 = distToSegment(px, py, 68 * k, 118 * k, 76 * k, 108 * k);
+          const ref2 = distToSegment(px, py, 114 * k, 118 * k, 122 * k, 108 * k);
+          if (Math.min(ref1, ref2) <= 1.2 * k) blend(idx, 255, 255, 255, 0.5);
         }
       }
 
-      // 9. Boca
+      // 9. Boquita (coordenadas exactas de SlimeMascot.jsx)
       if (config.exp === 'cat') {
-        const m1 = distToSegment(px, py, 234 * s, 314 * s, 245 * s, 323 * s);
-        const m2 = distToSegment(px, py, 245 * s, 323 * s, 256 * s, 314 * s);
-        const m3 = distToSegment(px, py, 256 * s, 314 * s, 267 * s, 323 * s);
-        const m4 = distToSegment(px, py, 267 * s, 323 * s, 278 * s, 314 * s);
-        if (Math.min(m1, m2, m3, m4) <= 4.5 * s) {
+        const m1 = distToSegment(px, py, 91 * k, 126 * k, 95.5 * k, 130 * k);
+        const m2 = distToSegment(px, py, 95.5 * k, 130 * k, 100 * k, 126 * k);
+        const m3 = distToSegment(px, py, 100 * k, 126 * k, 104.5 * k, 130 * k);
+        const m4 = distToSegment(px, py, 104.5 * k, 130 * k, 109 * k, 126 * k);
+        if (Math.min(m1, m2, m3, m4) <= 2.1 * k) {
           blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
         }
       } else {
-        const m1 = distToSegment(px, py, 238 * s, 314 * s, 256 * s, 324 * s);
-        const m2 = distToSegment(px, py, 256 * s, 324 * s, 274 * s, 314 * s);
-        if (Math.min(m1, m2) <= 4.5 * s) {
+        const m1 = distToSegment(px, py, 92 * k, 126 * k, 100 * k, 131 * k);
+        const m2 = distToSegment(px, py, 100 * k, 131 * k, 108 * k, 126 * k);
+        if (Math.min(m1, m2) <= 2.1 * k) {
           blend(idx, faceCol[0], faceCol[1], faceCol[2], 1);
         }
       }
@@ -443,8 +496,8 @@ function encodePng(width, height, rgba) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // 8-bit
-  ihdr[9] = 6; // RGBA
+  ihdr[8] = 8;
+  ihdr[9] = 6;
   ihdr[10] = 0;
   ihdr[11] = 0;
   ihdr[12] = 0;
