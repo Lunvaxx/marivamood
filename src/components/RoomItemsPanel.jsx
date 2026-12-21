@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiFetch } from '../lib/api.js';
 import { CATEGORIES, getCategoryLabel } from '../lib/categories.js';
 import {
   analyzeReviewText,
@@ -90,6 +91,18 @@ export default function RoomItemsPanel({
     loadRoomLists();
   }, [roomId, loadRoomLists]);
 
+  const counts = useMemo(() => {
+    let pending = 0;
+    let inProgress = 0;
+    let completed = 0;
+    for (const item of items) {
+      if (item.status === 'completed') completed += 1;
+      else if (item.status === 'in_progress') inProgress += 1;
+      else pending += 1;
+    }
+    return { pending, inProgress, completed };
+  }, [items]);
+
   const reviewsByItem = useMemo(() => {
     const map = new Map();
     for (const rev of reviews) {
@@ -125,45 +138,46 @@ export default function RoomItemsPanel({
 
   async function handleCreateManualItem(event) {
     event.preventDefault();
-    if (!supabase || !activeRoom || !manualTitle.trim()) return;
+    if (!activeRoom || !manualTitle.trim()) return;
 
     setSavingManual(true);
     setFeedback(null);
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const res = await apiFetch('/api/items', {
+        method: 'POST',
+        body: {
+          room_id: activeRoom.id,
+          category: manualCategory,
+          title: manualTitle.trim(),
+          duration_minutes: manualMinutes ? Math.max(1, Number(manualMinutes)) : null,
+          synopsis: manualSynopsis.trim() || null,
+          share_to_catalog: false,
+        },
+      });
 
-      const payload = {
-        room_id: activeRoom.id,
-        category: manualCategory,
-        title: manualTitle.trim(),
-        duration_minutes: manualMinutes ? Math.max(1, Number(manualMinutes)) : null,
-        synopsis: manualSynopsis.trim() || null,
-        status: 'pending',
-        added_by: user?.id || null,
-      };
-
-      const { data, error } = await supabase
-        .from('room_items')
-        .insert(payload)
-        .select(
-          'id, room_id, catalog_id, category, title, year, duration_minutes, synopsis, custom_tags, primary_link, status, created_at, added_by'
-        )
-        .single();
-
-      if (error) throw error;
+      const created = res?.item;
+      if (created && onItemAdded) onItemAdded(created);
 
       setManualTitle('');
       setManualMinutes('');
       setManualSynopsis('');
       setShowManualForm(false);
-      if (onItemAdded) onItemAdded(data);
       if (onMoodChange) onMoodChange('excited');
-      setFeedback({ type: 'ok', text: `«${data.title}» añadida a la sala.` });
+      setFeedback({
+        type: res?.duplicate ? 'info' : 'ok',
+        text: res?.duplicate
+          ? `«${created.title}» ya estaba en vuestra sala.`
+          : `«${created?.title || manualTitle.trim()}» añadida a la sala.`,
+      });
     } catch (err) {
-      setFeedback({ type: 'error', text: err?.message || 'No se pudo guardar la ficha.' });
+      setFeedback({
+        type: 'error',
+        text:
+          err?.message === 'PRO_REQUIRED'
+            ? 'Esta categoría requiere el plan Pro en la sala.'
+            : err?.message || 'No se pudo guardar la ficha.',
+      });
     } finally {
       setSavingManual(false);
     }
@@ -380,18 +394,22 @@ export default function RoomItemsPanel({
   }
 
   async function handleRemoveItem(item) {
-    if (!supabase) return;
+    if (!activeRoom || !item?.id) return;
     setBusyId(item.id);
     setFeedback(null);
 
     try {
-      const { error } = await supabase
-        .from('room_items')
-        .update({ is_deleted: true, deleted_at: new Date().toISOString() })
-        .eq('id', item.id);
+      await apiFetch('/api/items', {
+        method: 'DELETE',
+        body: {
+          room_id: activeRoom.id,
+          item_id: item.id,
+        },
+      });
 
-      if (error) throw error;
+      setListLinks((prev) => prev.filter((lk) => lk.room_item_id !== item.id));
       if (onItemRemoved) onItemRemoved(item.id);
+      setFeedback({ type: 'ok', text: `«${item.title}» eliminada de la sala.` });
     } catch (err) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo quitar la ficha.' });
     } finally {
@@ -409,7 +427,7 @@ export default function RoomItemsPanel({
             Colección de la sala ({filteredItems.length}/{items.length})
           </h2>
           <p className="panel-subtitle">
-            Organiza en listas temáticas, marca progreso y escribe reseñas verificadas.
+            Filtra por estado o lista, marca lo que vais viendo y deja vuestras reseñas.
           </p>
         </div>
 
@@ -419,14 +437,20 @@ export default function RoomItemsPanel({
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => setShowNewListForm((v) => !v)}
+                onClick={() => {
+                  setShowNewListForm((v) => !v);
+                  setShowManualForm(false);
+                }}
               >
                 {showNewListForm ? 'Cerrar lista' : '+ Nueva lista'}
               </button>
               <button
                 type="button"
                 className="btn-primary"
-                onClick={() => setShowManualForm((v) => !v)}
+                onClick={() => {
+                  setShowManualForm((v) => !v);
+                  setShowNewListForm(false);
+                }}
               >
                 {showManualForm ? 'Cerrar ficha' : '+ Añadir ficha'}
               </button>
@@ -442,6 +466,43 @@ export default function RoomItemsPanel({
           </button>
         </div>
       </div>
+
+      {activeRoom && items.length > 0 && (
+        <div className="rooms-stats-strip">
+          <button
+            type="button"
+            className={`rooms-stat-pill ${statusFilter === 'all' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('all')}
+          >
+            <span className="rooms-stat-num">{items.length}</span>
+            <span className="rooms-stat-label">Total</span>
+          </button>
+          <button
+            type="button"
+            className={`rooms-stat-pill ${statusFilter === 'pending' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('pending')}
+          >
+            <span className="rooms-stat-num">{counts.pending}</span>
+            <span className="rooms-stat-label">Pendientes</span>
+          </button>
+          <button
+            type="button"
+            className={`rooms-stat-pill ${statusFilter === 'in_progress' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('in_progress')}
+          >
+            <span className="rooms-stat-num">{counts.inProgress}</span>
+            <span className="rooms-stat-label">En curso</span>
+          </button>
+          <button
+            type="button"
+            className={`rooms-stat-pill ${statusFilter === 'completed' ? 'is-active' : ''}`}
+            onClick={() => setStatusFilter('completed')}
+          >
+            <span className="rooms-stat-num">{counts.completed}</span>
+            <span className="rooms-stat-label">Completadas</span>
+          </button>
+        </div>
+      )}
 
       {feedback && (
         <div className={`form-alert is-${feedback.type}`} role="status">
@@ -572,7 +633,7 @@ export default function RoomItemsPanel({
 
       {!activeRoom ? (
         <div className="form-alert is-info">
-          Crea o selecciona una sala en la Cabaña para gestionar vuestras fichas.
+          Crea o selecciona una sala arriba para empezar a guardar películas, series o planes.
         </div>
       ) : (
         <>
@@ -644,24 +705,6 @@ export default function RoomItemsPanel({
           )}
 
           <div className="filter-pills">
-            <button
-              type="button"
-              className={`chip chip-btn ${statusFilter === 'all' ? 'is-active' : ''}`}
-              onClick={() => setStatusFilter('all')}
-            >
-              Todos los estados
-            </button>
-            {STATUS_OPTIONS.map((st) => (
-              <button
-                key={st.id}
-                type="button"
-                className={`chip chip-btn ${statusFilter === st.id ? 'is-active' : ''}`}
-                onClick={() => setStatusFilter(st.id)}
-              >
-                {st.label}
-              </button>
-            ))}
-
             <select
               aria-label="Filtrar por categoría"
               className="field-input inline-cat-select"
@@ -679,7 +722,9 @@ export default function RoomItemsPanel({
 
           {filteredItems.length === 0 ? (
             <p className="panel-subtitle">
-              No hay fichas con este filtro. Prueba otra lista o añade una nueva desde el buscador.
+              {items.length === 0
+                ? 'Esta sala todavía está vacía. Añade películas o series desde el Catálogo o pulsa «+ Añadir ficha».'
+                : 'No hay fichas con este filtro. Prueba otro estado o categoría.'}
             </p>
           ) : (
             <div className="search-results">
@@ -750,7 +795,7 @@ export default function RoomItemsPanel({
                           disabled={busyId === item.id}
                           onClick={() => handleRemoveItem(item)}
                         >
-                          Quitar
+                          {busyId === item.id ? 'Quitando…' : 'Quitar'}
                         </button>
                       </div>
                     </div>

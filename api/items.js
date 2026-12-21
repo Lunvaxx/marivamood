@@ -2,14 +2,16 @@ import {
   ALL_CATEGORIES,
   FREE_CATEGORIES,
   getRoomMembership,
+  getSupabaseAdmin,
   isSafeHttpUrl,
+  isValidUuid,
   readJsonBody,
   requireUser,
   sanitizeText,
 } from './_lib/supabase.js';
 
 export default async function handler(req, res) {
-  if (req.method !== 'POST') {
+  if (req.method !== 'POST' && req.method !== 'DELETE') {
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
   }
 
@@ -21,6 +23,42 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
   }
 
+  const adminDb = getSupabaseAdmin();
+
+  // Borrado definitivo de una ficha de la sala
+  if (req.method === 'DELETE') {
+    const roomId = body.room_id || req.query?.room_id;
+    const itemId = body.item_id || req.query?.item_id;
+
+    if (!isValidUuid(roomId) || !isValidUuid(itemId)) {
+      return res.status(400).json({ ok: false, error: 'INVALID_IDS' });
+    }
+
+    try {
+      const membership = await getRoomMembership(adminDb, roomId, auth.user.id);
+      if (!membership) {
+        return res.status(403).json({ ok: false, error: 'NOT_ROOM_MEMBER' });
+      }
+
+      await adminDb.from('list_items').delete().eq('room_item_id', itemId);
+      await adminDb.from('item_reviews').delete().eq('room_item_id', itemId);
+
+      const { error: delErr } = await adminDb
+        .from('room_items')
+        .delete()
+        .eq('id', itemId)
+        .eq('room_id', roomId);
+
+      if (delErr) throw delErr;
+
+      return res.status(200).json({ ok: true, deleted_id: itemId });
+    } catch (err) {
+      console.error('Error DELETE /api/items:', err);
+      return res.status(500).json({ ok: false, error: 'DELETE_ITEM_FAILED' });
+    }
+  }
+
+  // Creación de ficha en la sala
   const roomId = body.room_id;
   const category = String(body.category || '').trim();
   const title = sanitizeText(body.title, 160);
@@ -49,7 +87,10 @@ export default async function handler(req, res) {
 
   const safeYear = year && Number.isInteger(year) && year >= 1800 && year <= 2100 ? year : null;
   const safeDuration =
-    durationMinutes && Number.isInteger(durationMinutes) && durationMinutes >= 1 && durationMinutes <= 10000
+    durationMinutes &&
+    Number.isInteger(durationMinutes) &&
+    durationMinutes >= 1 &&
+    durationMinutes <= 10000
       ? durationMinutes
       : null;
 
@@ -61,7 +102,7 @@ export default async function handler(req, res) {
     : [];
 
   try {
-    const membership = await getRoomMembership(auth.supabase, roomId, auth.user.id);
+    const membership = await getRoomMembership(adminDb, roomId, auth.user.id);
     if (!membership) {
       return res.status(403).json({ ok: false, error: 'NOT_ROOM_MEMBER' });
     }
@@ -74,9 +115,27 @@ export default async function handler(req, res) {
       });
     }
 
+    // Evitar duplicados exactos dentro de la misma sala
+    const cleanTitle = title.replace(/[(),%*"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
+    const { data: existingInRoom } = await adminDb
+      .from('room_items')
+      .select('*')
+      .eq('room_id', membership.id)
+      .eq('category', category)
+      .ilike('title', cleanTitle)
+      .limit(1);
+
+    if (Array.isArray(existingInRoom) && existingInRoom.length > 0) {
+      return res.status(200).json({
+        ok: true,
+        item: existingInRoom[0],
+        duplicate: true,
+      });
+    }
+
     let catalogItem = null;
     if (shareToCatalog) {
-      const { data: createdCatalog, error: catErr } = await auth.supabase
+      const { data: createdCatalog, error: catErr } = await adminDb
         .from('global_catalog')
         .insert({
           source: 'community',
@@ -87,17 +146,17 @@ export default async function handler(req, res) {
           synopsis,
           genres,
           tags,
-          cover_type: 'generated',
           created_by: auth.user.id,
         })
         .select('*')
         .single();
 
-      if (catErr) throw catErr;
-      catalogItem = createdCatalog;
+      if (!catErr) {
+        catalogItem = createdCatalog;
+      }
     }
 
-    const { data: roomItem, error: itemErr } = await auth.supabase
+    const { data: roomItem, error: itemErr } = await adminDb
       .from('room_items')
       .insert({
         room_id: membership.id,
@@ -116,7 +175,7 @@ export default async function handler(req, res) {
 
     if (itemErr) throw itemErr;
 
-    await auth.supabase.from('room_activity').insert({
+    await adminDb.from('room_activity').insert({
       room_id: membership.id,
       user_id: auth.user.id,
       room_item_id: roomItem.id,
@@ -131,7 +190,7 @@ export default async function handler(req, res) {
       catalog_item: catalogItem,
     });
   } catch (err) {
-    console.error('Error en /api/items:', err);
+    console.error('Error POST /api/items:', err);
     return res.status(500).json({ ok: false, error: 'CREATE_ITEM_FAILED' });
   }
 }

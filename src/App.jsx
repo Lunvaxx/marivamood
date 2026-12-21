@@ -26,7 +26,7 @@ const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
 const MAIN_TABS = [
   { id: 'catalog', label: 'Catálogo' },
-  { id: 'rooms', label: 'Salas y Listas' },
+  { id: 'rooms', label: 'Salas' },
   { id: 'slime', label: 'Mi Slime' },
 ];
 
@@ -131,6 +131,7 @@ export default function App() {
   const [itemsError, setItemsError] = useState('');
 
   const [activeView, setActiveView] = useState('catalog');
+  const [showRoomsHelp, setShowRoomsHelp] = useState(false);
   const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0);
   const [deciderOpen, setDeciderOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
@@ -340,7 +341,10 @@ export default function App() {
       ]);
 
       if (itemsRes.error) throw itemsRes.error;
-      setRoomItems(itemsRes.data || []);
+      const activeItems = (itemsRes.data || []).filter(
+        (entry) => !entry.is_deleted && !entry.deleted_at
+      );
+      setRoomItems(activeItems);
 
       if (!reviewsRes.error) {
         setRoomReviews(reviewsRes.data || []);
@@ -810,49 +814,59 @@ export default function App() {
             <section className="liquid-card panel-card">
               <div className="panel-header-row">
                 <div>
-                  <h2 className="panel-title">Salas y Listas compartidas</h2>
+                  <h2 className="panel-title">Salas</h2>
                   <p className="panel-subtitle">
-                    Organiza tus listas personales o compartidas con tu pareja y amigos.
+                    Vuestro espacio compartido en tiempo real para pelis, series, planes y listas.
                   </p>
                 </div>
-                {activeRoom && (
+
+                <div className="hero-actions">
                   <button
                     type="button"
-                    className="btn-primary"
-                    onClick={() => setDeciderOpen(true)}
+                    className="btn-secondary"
+                    onClick={() => setShowRoomsHelp((v) => !v)}
                   >
-                    ¿Qué elegimos hoy? ({pendingCount})
+                    {showRoomsHelp ? 'Ocultar guía' : '¿Cómo funciona?'}
                   </button>
-                )}
-              </div>
-
-              <div className="rooms-guide-grid">
-                <div className="rooms-guide-card">
-                  <div className="search-result-title">1. ¿Qué es una Sala?</div>
-                  <p className="panel-subtitle">
-                    Es vuestro espacio privado sincronizado en tiempo real. Todo lo que añadáis o
-                    marquéis como visto aparece al instante en los dispositivos de todos los
-                    miembros.
-                  </p>
-                </div>
-
-                <div className="rooms-guide-card">
-                  <div className="search-result-title">2. Invitar con un código</div>
-                  <p className="panel-subtitle">
-                    Crea una sala y comparte su código de invitación para que tu pareja o amigos
-                    se unan desde «Unirse con código».
-                  </p>
-                </div>
-
-                <div className="rooms-guide-card">
-                  <div className="search-result-title">3. Listas y otras categorías</div>
-                  <p className="panel-subtitle">
-                    Además de vuestras películas y series del catálogo, aquí podéis guardar{' '}
-                    <strong>juegos, planes, comida, libros o viajes</strong> y escribir vuestras
-                    reseñas.
-                  </p>
+                  {activeRoom && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => setDeciderOpen(true)}
+                    >
+                      ¿Qué elegimos hoy? ({pendingCount})
+                    </button>
+                  )}
                 </div>
               </div>
+
+              {showRoomsHelp && (
+                <div className="rooms-guide-grid">
+                  <div className="rooms-guide-card">
+                    <div className="search-result-title">1. Crea o entra en una sala</div>
+                    <p className="panel-subtitle">
+                      Cada sala es un espacio privado sincronizado en tiempo real. Lo que añadas
+                      o marques como visto aparece al instante en los dispositivos de todos.
+                    </p>
+                  </div>
+
+                  <div className="rooms-guide-card">
+                    <div className="search-result-title">2. Invita con un código</div>
+                    <p className="panel-subtitle">
+                      Comparte el código de 8 letras de tu sala para que tu pareja o amigos se
+                      unan desde «Unirse con código».
+                    </p>
+                  </div>
+
+                  <div className="rooms-guide-card">
+                    <div className="search-result-title">3. Organiza por listas</div>
+                    <p className="panel-subtitle">
+                      Crea listas temáticas dentro de cada sala (maratones, citas, viajes,
+                      juegos o comida) y puntúa lo que ya habéis visto.
+                    </p>
+                  </div>
+                </div>
+              )}
             </section>
 
             {activeRoom && (
