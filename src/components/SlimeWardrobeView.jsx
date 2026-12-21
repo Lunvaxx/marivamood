@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+import { useState } from 'react';
 import {
   COIN_RULES,
   SHOP_ITEMS,
@@ -88,13 +88,7 @@ export default function SlimeWardrobeView({
             â— {availableCoins} monedas
           </span>
           
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => onNavigate('cabin')}
-          >
-            Volver al inicio
-          </button>
+          
         </div>
       </div>
 
@@ -204,7 +198,7 @@ export default function SlimeWardrobeView({
       ) : (
         <div className="shop-sections-stack">
           <div className="custom-list-box">
-            <div className="field-label">Â¿CÃ³mo ganar monedas Slime?</div>
+            <div className="field-label">¿Cómo ganar monedas Slime?</div>
             <div className="coin-rules-grid">
               {COIN_RULES.map((rule) => (
                 <div key={rule.label} className="coin-rule-row">
@@ -241,7 +235,7 @@ export default function SlimeWardrobeView({
                       disabled={buyingId === item.id || availableCoins < item.price}
                       onClick={() => handlePurchase(item)}
                     >
-                      {buyingId === item.id ? 'Canjeandoâ€¦' : `Canjear Â· ${item.price} monedas`}
+                      {buyingId === item.id ? 'Canjeando…' : `Canjear · ${item.price} monedas`}
                     </button>
                   )}
                 </article>

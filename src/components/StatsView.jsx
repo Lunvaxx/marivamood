@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { evaluateAchievements } from '../lib/achievements.js';
 
 function AchievementStatusIcon({ unlocked }) {
@@ -106,7 +106,7 @@ export default function StatsView({
             : 'A punto de estrenar la lista',
         detail:
           stats.totalCompleted > 0
-            ? `Ya habÃ©is terminado ${stats.totalCompleted} ${stats.totalCompleted === 1 ? 'ficha compartida' : 'fichas compartidas'} en la cabaÃ±a.`
+            ? `Ya habéis terminado ${stats.totalCompleted} ${stats.totalCompleted === 1 ? 'ficha compartida' : 'fichas compartidas'} en la cabaña.`
             : 'TodavÃ­a no habÃ©is marcado ninguna ficha como completada. Â¡Elegid una hoy!',
         gradient: 'linear-gradient(145deg, rgba(56, 189, 248, 0.22), rgba(99, 102, 241, 0.14))',
       },
@@ -121,7 +121,7 @@ export default function StatsView({
             : 'Lista al dÃ­a sin pendientes',
         detail:
           stats.pendingCount > 0
-            ? `TenÃ©is ${stats.pendingCount} ${stats.pendingCount === 1 ? 'idea guardada' : 'ideas guardadas'} listas para el decisor rÃ¡pido.`
+            ? `Tenéis ${stats.pendingCount} ${stats.pendingCount === 1 ? 'idea guardada' : 'ideas guardadas'} listas para el decisor rápido.`
             : 'No queda nada pendiente ahora mismo. AÃ±adid nuevas ideas desde Explorar.',
         gradient: 'linear-gradient(145deg, rgba(168, 85, 247, 0.22), rgba(236, 72, 153, 0.14))',
       },
@@ -132,11 +132,11 @@ export default function StatsView({
         label: 'PelÃ­culas vistas',
         headline:
           stats.moviesDone > 0
-            ? 'Tardes y noches de pelÃ­cula'
+            ? 'Tardes y noches de película'
             : 'Cartelera por estrenar',
         detail:
           stats.moviesDone > 0
-            ? `LlevÃ¡is ${stats.moviesDone} ${stats.moviesDone === 1 ? 'pelÃ­cula vista' : 'pelÃ­culas vistas'} juntos en esta sala.`
+            ? `Lleváis ${stats.moviesDone} ${stats.moviesDone === 1 ? 'película vista' : 'películas vistas'} juntos en esta sala.`
             : 'AÃºn no habÃ©is completado ninguna pelÃ­cula en esta sala.',
         gradient: 'linear-gradient(145deg, rgba(244, 63, 94, 0.22), rgba(251, 146, 60, 0.14))',
       },
@@ -147,11 +147,11 @@ export default function StatsView({
         label: 'Series vistas',
         headline:
           stats.seriesDone > 0
-            ? 'CapÃ­tulos que enganchan'
+            ? 'Capítulos que enganchan'
             : 'Ninguna serie terminada aÃºn',
         detail:
           stats.seriesDone > 0
-            ? `HabÃ©is completado ${stats.seriesDone} ${stats.seriesDone === 1 ? 'serie entera' : 'series enteras'} en compaÃ±Ã­a.`
+            ? `Habéis completado ${stats.seriesDone} ${stats.seriesDone === 1 ? 'serie entera' : 'series enteras'} en compañía.`
             : 'Cuando terminÃ©is vuestra primera serie aparecerÃ¡ destacada aquÃ­.',
         gradient: 'linear-gradient(145deg, rgba(16, 185, 129, 0.22), rgba(6, 182, 212, 0.14))',
       },
@@ -162,11 +162,11 @@ export default function StatsView({
         label: 'Planes hechos',
         headline:
           stats.plansDone > 0
-            ? 'Momentos mÃ¡s allÃ¡ del sofÃ¡'
+            ? 'Momentos más allá del sofá'
             : 'Vuestro primer plan os espera',
         detail:
           stats.plansDone > 0
-            ? `Ya sumÃ¡is ${stats.plansDone} ${stats.plansDone === 1 ? 'plan o actividad realizada' : 'planes o actividades realizadas'}.`
+            ? `Ya sumáis ${stats.plansDone} ${stats.plansDone === 1 ? 'plan o actividad realizada' : 'planes o actividades realizadas'}.`
             : 'Apuntad escapadas, juegos o planes especiales para ir sumÃ¡ndolos.',
         gradient: 'linear-gradient(145deg, rgba(245, 158, 11, 0.22), rgba(234, 88, 12, 0.14))',
       },
@@ -181,7 +181,7 @@ export default function StatsView({
             : 'El contador acaba de empezar',
         detail:
           stats.totalHours > 0
-            ? `AcumulÃ¡is ${stats.totalHours} ${stats.totalHours === 1 ? 'hora' : 'horas'} de contenido completado en la sala.`
+            ? `Acumuláis ${stats.totalHours} ${stats.totalHours === 1 ? 'hora' : 'horas'} de contenido completado en la sala.`
             : 'Cada ficha con duraciÃ³n que completÃ©is irÃ¡ sumando horas aquÃ­.',
         gradient: 'linear-gradient(145deg, rgba(99, 102, 241, 0.24), rgba(56, 189, 248, 0.14))',
       },
@@ -192,11 +192,11 @@ export default function StatsView({
         label: 'Tus reseÃ±as',
         headline:
           reviewsCount > 0
-            ? 'Tu huella en la colecciÃ³n'
+            ? 'Tu huella en la colección'
             : 'Sin reseÃ±as escritas todavÃ­a',
         detail:
           reviewsCount > 0
-            ? `Has dejado ${reviewsCount} ${reviewsCount === 1 ? 'opiniÃ³n guardada' : 'opiniones guardadas'} sobre lo que habÃ©is visto.`
+            ? `Has dejado ${reviewsCount} ${reviewsCount === 1 ? 'opinión guardada' : 'opiniones guardadas'} sobre lo que habéis visto.`
             : 'PuntÃºa y comenta lo que vayÃ¡is terminando para recordar quÃ© os gustÃ³ mÃ¡s.',
         gradient: 'linear-gradient(145deg, rgba(236, 72, 153, 0.22), rgba(168, 85, 247, 0.14))',
       },
@@ -207,11 +207,11 @@ export default function StatsView({
         label: 'DÃ­as mimando al Slime',
         headline:
           dailyPetCount > 0
-            ? 'Cuidando al compaÃ±ero de sala'
+            ? 'Cuidando al compañero de sala'
             : 'Tu Slime espera su primer mimo',
         detail:
           dailyPetCount > 0
-            ? `Has mimado al Slime durante ${dailyPetCount} ${dailyPetCount === 1 ? 'dÃ­a distinto' : 'dÃ­as distintos'}.`
+            ? `Has mimado al Slime durante ${dailyPetCount} ${dailyPetCount === 1 ? 'día distinto' : 'días distintos'}.`
             : 'Toca al Slime una vez al dÃ­a para subir vuestro vÃ­nculo y ganar monedas.',
         gradient: 'linear-gradient(145deg, rgba(45, 212, 191, 0.24), rgba(59, 130, 246, 0.14))',
       },
@@ -293,7 +293,7 @@ export default function StatsView({
             </div>
             <h2 className="panel-title">
               {mode === 'achievements'
-                ? `Logros de la cabaÃ±a (${totalUnlocked}/${achievements.length})`
+                ? `Logros de la cabaña (${totalUnlocked}/${achievements.length})`
                 : 'EstadÃ­sticas y progreso'}
             </h2>
           </div>
@@ -301,85 +301,7 @@ export default function StatsView({
           <div className="filter-pills">
             
             {mode === 'stats' && (
-              <button
-                type="button"
-                className={`chip chip-btn ${wrappedMode ? 'is-active' : ''}`}
-                onClick={() => setWrappedMode((prev) => !prev)}
-              >
-                {wrappedMode ? (isMobile ? 'Ver todas' : 'Vista cuadrÃ­cula') : 'Estilo Wrapped'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {mode === 'stats' && !wrappedMode && (
-          <div className="stats-grid">
-            {statCards.map((card, idx) => (
-              <button
-                key={card.id}
-                type="button"
-                className="stat-box"
-                onClick={() => {
-                  setSlideIndex(idx);
-                  setWrappedMode(true);
-                }}
-                title="Pulsa para ver esta tarjeta en grande"
-              >
-                <span className="stat-value">{card.value}</span>
-                <span className="stat-label">{card.label}</span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {mode === 'stats' && wrappedMode && currentCard && (
-          <div className="wrapped-deck">
-            <div className="wrapped-story-card" style={{ backgroundImage: currentCard.gradient }}>
-              <div className="wrapped-progress-bars" role="tablist" aria-label="Tarjetas de estadÃ­sticas">
-                {statCards.map((card, idx) => (
-                  <button
-                    key={card.id}
-                    type="button"
-                    aria-label={`Ver ${card.label}`}
-                    className={`wrapped-progress-segment ${
-                      idx === safeIndex ? 'is-current' : idx < safeIndex ? 'is-seen' : ''
-                    }`}
-                    onClick={() => setSlideIndex(idx)}
-                  />
-                ))}
-              </div>
-
-              <div
-                key={currentCard.id}
-                className="wrapped-card-body"
-                onClick={handleCardTap}
-                onTouchStart={handleTouchStart}
-                onTouchEnd={handleTouchEnd}
-              >
-                <span className="wrapped-eyebrow">{currentCard.eyebrow}</span>
-
-                <div className="wrapped-center">
-                  <span className="wrapped-big-value">{currentCard.value}</span>
-                  <span className="wrapped-big-label">{currentCard.label}</span>
-                </div>
-
-                <div className="wrapped-copy">
-                  <h3 className="wrapped-headline">{currentCard.headline}</h3>
-                  <p className="wrapped-detail">{currentCard.detail}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="wrapped-nav-row">
-              <button type="button" className="btn-secondary" onClick={goPrevSlide}>
-                â† Anterior
-              </button>
-              <span className="wrapped-counter">
-                {safeIndex + 1} / {statCards.length}
-              </span>
-              <button type="button" className="btn-primary" onClick={goNextSlide}>
-                {safeIndex === statCards.length - 1 ? 'Volver al inicio â†»' : 'Siguiente â†’'}
-              </button>
+              
             </div>
           </div>
         )}

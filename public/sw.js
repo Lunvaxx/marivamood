@@ -1,8 +1,11 @@
-const CACHE_NAME = 'marivamood-shell-v1';
+const CACHE_NAME = 'marivamood-shell-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(['/', '/slime-icon.svg'])).catch(() => {})
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(['/', '/icons/icon-mint-192.png', '/icons/icon-mint-512.png']))
+      .catch(() => {})
   );
   self.skipWaiting();
 });

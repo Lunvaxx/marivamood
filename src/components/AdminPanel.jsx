@@ -235,9 +235,7 @@ export default function AdminPanel({
           </p>
         </div>
 
-        <button type="button" className="btn-secondary" onClick={onBackToCabin}>
-          Volver a la cabaña
-        </button>
+        
       </div>
 
       <form className="search-bar-row" onSubmit={handleSearchSubmit}>

@@ -57,6 +57,6 @@ export default function handler(req, res) {
   };
 
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.setHeader('Cache-Control', 'public, max-age=300');
   return res.status(200).send(JSON.stringify(manifest, null, 2));
 }

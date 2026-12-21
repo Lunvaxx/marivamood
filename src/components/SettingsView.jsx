@@ -235,90 +235,13 @@ export default function SettingsView({
               Elige entre modo Día o Noche, cambia la paleta de color y el cursor gelatinoso.
             </p>
           </div>
-          <button type="button" className="btn-secondary" onClick={onBackToCabin}>
-            Volver a la cabaña
-          </button>
+          
         </div>
 
         <div className="field-group">
           <span className="field-label">Ambiente de la cabaña</span>
           <div className="filter-pills">
-            <button
-              type="button"
-              className={`chip chip-btn ${themeMode === 'night' ? 'is-active' : ''}`}
-              onClick={() => onSelectMode('night')}
-            >
-              Modo Noche
-            </button>
-            <button
-              type="button"
-              className={`chip chip-btn ${themeMode === 'day' ? 'is-active' : ''}`}
-              onClick={() => onSelectMode('day')}
-            >
-              Modo Día
-            </button>
-          </div>
-        </div>
-
-        <div className="field-group">
-          <span className="field-label">Cursor Slime en ordenador</span>
-          <div className="filter-pills">
-            <button
-              type="button"
-              className={`chip chip-btn ${slimeCursorEnabled ? 'is-active' : ''}`}
-              onClick={() => onToggleSlimeCursor && onToggleSlimeCursor(true)}
-            >
-              Cursor Slime activado
-            </button>
-            <button
-              type="button"
-              className={`chip chip-btn ${!slimeCursorEnabled ? 'is-active' : ''}`}
-              onClick={() => onToggleSlimeCursor && onToggleSlimeCursor(false)}
-            >
-              Cursor normal
-            </button>
-          </div>
-        </div>
-
-        <div className="field-group">
-          <span className="field-label">Paleta de colores ({PALETTES.length} disponibles)</span>
-          <div className="palette-grid">
-            {PALETTES.map((pal) => {
-              const active = pal.id === paletteId;
-              return (
-                <button
-                  key={pal.id}
-                  type="button"
-                  className={`palette-card-btn ${active ? 'is-active' : ''}`}
-                  onClick={() => onSelectPalette(pal.id)}
-                >
-                  <span
-                    className="palette-swatch-lg"
-                    style={{ background: pal.swatch }}
-                    aria-hidden="true"
-                  />
-                  <span className="palette-card-name">{pal.name}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="liquid-card panel-card">
-      <div className="panel-header-row">
-        <div>
-          <h2 className="panel-title">Ajustes y perfil</h2>
-          <p className="panel-subtitle">
-            Tu foto, nombre visible, @usuario legible y seguridad de la cuenta.
-          </p>
-        </div>
-        <button type="button" className="btn-secondary" onClick={onBackToCabin}>
-          Volver a la cabaña
-        </button>
+            
       </div>
 
       {feedback && (
