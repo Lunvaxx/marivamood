@@ -1189,13 +1189,15 @@ export default function CatalogView({
         resolvedRoomItem = res?.item || null;
       }
 
-      if (resolvedCatalog) {
-        setCatalogItems((prev) => [
-          resolvedCatalog,
-          ...prev.filter((entry) => entry.id !== resolvedCatalog.id),
-        ]);
-        setCurrentPage(1);
+      if (!resolvedCatalog) {
+        throw new Error('No se pudo guardar este título en el catálogo global.');
       }
+
+      setCatalogItems((prev) => [
+        resolvedCatalog,
+        ...prev.filter((entry) => entry.id !== resolvedCatalog.id),
+      ]);
+      setCurrentPage(1);
 
       setRemoteSearchResults((prev) =>
         prev.filter((entry) => entry.external_id !== item.external_id)
@@ -1208,8 +1210,8 @@ export default function CatalogView({
       setFeedback({
         type: 'ok',
         text: activeRoom
-          ? `«${resolvedCatalog?.title || item.title}» sumada al catálogo general y a «${activeRoom.name}».`
-          : `«${resolvedCatalog?.title || item.title}» sumada al catálogo general.`,
+          ? `«${resolvedCatalog.title || item.title}» sumada al catálogo general y a «${activeRoom.name}».`
+          : `«${resolvedCatalog.title || item.title}» sumada al catálogo general.`,
       });
       if (onMoodChange) onMoodChange('excited');
     } catch (error) {

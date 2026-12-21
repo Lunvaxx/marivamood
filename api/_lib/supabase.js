@@ -55,11 +55,36 @@ export function getSupabaseAdmin() {
     throw new Error('Faltan SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY en las variables de entorno.');
   }
 
+  const keyType = describeJwtKey(serviceKey);
+  if (keyType.includes('publishable') || keyType.includes('role=anon')) {
+    console.warn('[supabase] AVISO: SUPABASE_SERVICE_ROLE_KEY parece una clave pública:', keyType);
+  }
+
   cachedClient = createClient(url, serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
   return cachedClient;
+}
+
+export function getUserSupabaseClient(req) {
+  const url = getSupabaseUrl();
+  const apiKey =
+    readEnvClean('SUPABASE_ANON_KEY') ||
+    readEnvClean('VITE_SUPABASE_ANON_KEY') ||
+    readEnvClean('SUPABASE_SERVICE_ROLE_KEY');
+  const authHeader = req?.headers?.authorization || req?.headers?.Authorization || '';
+
+  if (!url || !apiKey || !authHeader) return null;
+
+  return createClient(url, apiKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      headers: {
+        Authorization: authHeader,
+      },
+    },
+  });
 }
 
 export function isValidUuid(value) {
@@ -153,6 +178,7 @@ export async function requireUser(req, res) {
 
   return {
     supabase,
+    userSupabase: getUserSupabaseClient(req),
     user: data.user,
     profile: profile || { id: data.user.id, display_name: '', role: 'user' },
   };

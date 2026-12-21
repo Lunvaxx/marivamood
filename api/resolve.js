@@ -160,6 +160,82 @@ async function resolveWikipediaTitleToQid(title) {
   return typeof qid === 'string' && /^Q\d+$/.test(qid) ? qid : null;
 }
 
+/**
+ * Inserta en global_catalog de forma resiliente:
+ * 1) Comprueba si ya existe por (source, external_id)
+ * 2) Intenta insertar el payload completo con adminDb
+ * 3) Si falla por columnas/constraints opcionales o RLS, reintenta con payload mínimo y userSupabase
+ * 4) Si sigue fallando, lanza el error real en lugar de devolver null silenciosamente
+ */
+async function insertIntoGlobalCatalog(adminDb, userDb, payload) {
+  const { data: byExt } = await adminDb
+    .from('global_catalog')
+    .select('*')
+    .eq('source', payload.source)
+    .eq('external_id', payload.external_id)
+    .limit(1);
+
+  if (Array.isArray(byExt) && byExt.length > 0) {
+    return byExt[0];
+  }
+
+  const firstTry = await adminDb
+    .from('global_catalog')
+    .insert(payload)
+    .select('*')
+    .single();
+
+  if (!firstTry.error && firstTry.data) {
+    return firstTry.data;
+  }
+
+  console.error('[resolve] Primer insert en global_catalog falló:', {
+    code: firstTry.error?.code,
+    message: firstTry.error?.message,
+    details: firstTry.error?.details,
+    hint: firstTry.error?.hint,
+  });
+
+  // Fallback 1: payload mínimo con source='wikidata' por si hubiera CHECK constraints o columnas distintas
+  const minimalPayload = {
+    source: 'wikidata',
+    external_id: `${payload.source}_${payload.external_id}`.slice(0, 150),
+    category: payload.category,
+    title: payload.title,
+    year: payload.year ?? null,
+    synopsis: payload.synopsis ?? null,
+    cover_url: payload.cover_url ?? null,
+  };
+
+  const secondTry = await adminDb
+    .from('global_catalog')
+    .insert(minimalPayload)
+    .select('*')
+    .single();
+
+  if (!secondTry.error && secondTry.data) {
+    return secondTry.data;
+  }
+
+  // Fallback 2: si SUPABASE_SERVICE_ROLE_KEY es clave pública y RLS bloquea adminDb, intentar con userDb
+  if (userDb) {
+    const userTry = await userDb
+      .from('global_catalog')
+      .insert(minimalPayload)
+      .select('*')
+      .single();
+
+    if (!userTry.error && userTry.data) {
+      return userTry.data;
+    }
+  }
+
+  const errObj = secondTry.error || firstTry.error;
+  throw new Error(
+    `DB_${errObj?.code || 'INSERT_ERROR'}: ${errObj?.message || 'No se pudo insertar en global_catalog'}`
+  );
+}
+
 async function maybeAddToUserRoom(auth, body, catalogItem) {
   if (!body.add_to_room || !body.room_id || !catalogItem) return null;
 
@@ -259,66 +335,33 @@ export default async function handler(req, res) {
           continue;
         }
 
-        let externalId = null;
-        try {
-          const matches = await withTimeout(searchWikidata(title, category), 4000, []);
-          if (Array.isArray(matches) && matches[0]?.external_id) {
-            externalId = matches[0].external_id;
-          }
-        } catch {
-          // Continuar con ID generado
-        }
+        // Ejecutar búsqueda de QID y portada en paralelo para no superar el timeout de Vercel
+        const [matches, coverUrl] = await Promise.all([
+          withTimeout(searchWikidata(title, category).catch(() => []), 3000, []),
+          withTimeout(fetchPosterFallback(title, title, category).catch(() => null), 3500, null),
+        ]);
 
-        if (externalId) {
-          const { data: byExt } = await adminDb
-            .from('global_catalog')
-            .select('id, title')
-            .eq('source', 'wikidata')
-            .eq('external_id', externalId)
-            .limit(1);
+        const externalId =
+          Array.isArray(matches) && matches[0]?.external_id
+            ? matches[0].external_id
+            : `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
-          if (Array.isArray(byExt) && byExt.length > 0) {
-            skipped += 1;
-            continue;
-          }
-        } else {
-          externalId = `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        }
+        const inserted = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, {
+          source: 'wikidata',
+          external_id: externalId,
+          category,
+          title,
+          original_title: title,
+          year: normalizeYear(raw?.year),
+          synopsis: cleanText(raw?.synopsis, 1500),
+          genres: [],
+          cover_type: coverUrl ? 'wikidata_commons' : null,
+          cover_url: coverUrl || null,
+          created_by: auth.user.id,
+        });
 
-        const coverUrl = await withTimeout(
-          fetchPosterFallback(title, title, category).catch(() => null),
-          4500,
-          null
-        );
-        const year = normalizeYear(raw?.year);
-        const synopsis = cleanText(raw?.synopsis, 1500);
-
-        const { data: inserted, error: insertErr } = await adminDb
-          .from('global_catalog')
-          .upsert(
-            {
-              source: 'wikidata',
-              external_id: externalId,
-              category,
-              title,
-              original_title: title,
-              year,
-              synopsis,
-              genres: [],
-              cover_type: coverUrl ? 'wikidata_commons' : null,
-              cover_url: coverUrl || null,
-              created_by: auth.user.id,
-            },
-            { onConflict: 'source,external_id', ignoreDuplicates: true }
-          )
-          .select('*')
-          .maybeSingle();
-
-        if (insertErr) throw insertErr;
         if (inserted) {
           added.push(inserted);
-        } else {
-          skipped += 1;
         }
       }
 
@@ -379,7 +422,7 @@ export default async function handler(req, res) {
       }
 
       if (existing) {
-        const { data: updated } = await adminDb
+        const { data: updated, error: updErr } = await adminDb
           .from('global_catalog')
           .update({
             cover_url: coverUrl,
@@ -388,30 +431,27 @@ export default async function handler(req, res) {
           .eq('id', existing.id)
           .select('*')
           .single();
+        if (updErr) throw updErr;
         return sendJson(res, 200, { ok: true, item: updated || existing });
       }
 
-      const { data: inserted } = await adminDb
-        .from('global_catalog')
-        .insert({
-          source: cleanText(body.source, 40) || 'wikidata',
-          external_id: cleanText(body.external_id, 120) || `custom_${Date.now()}`,
-          category,
-          title,
-          original_title: cleanText(body.original_title, 200),
-          year: normalizeYear(body.year),
-          duration_minutes: normalizePositiveInt(body.duration_minutes),
-          seasons: normalizePositiveInt(body.seasons),
-          synopsis: cleanText(body.synopsis, 2000),
-          genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
-          cover_type: coverUrl ? 'custom_admin' : null,
-          cover_url: coverUrl,
-          created_by: auth.user.id,
-        })
-        .select('*')
-        .single();
+      const inserted = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, {
+        source: cleanText(body.source, 40) || 'wikidata',
+        external_id: cleanText(body.external_id, 120) || `custom_${Date.now()}`,
+        category,
+        title,
+        original_title: cleanText(body.original_title, 200),
+        year: normalizeYear(body.year),
+        duration_minutes: normalizePositiveInt(body.duration_minutes),
+        seasons: normalizePositiveInt(body.seasons),
+        synopsis: cleanText(body.synopsis, 2000),
+        genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
+        cover_type: coverUrl ? 'custom_admin' : null,
+        cover_url: coverUrl,
+        created_by: auth.user.id,
+      });
 
-      return sendJson(res, 200, { ok: true, item: inserted || null });
+      return sendJson(res, 200, { ok: true, item: inserted });
     } catch (err) {
       return sendJson(res, 500, {
         ok: false,
@@ -436,39 +476,23 @@ export default async function handler(req, res) {
       const coverUrl =
         rawCover && isSafeHttpUrl(rawCover)
           ? rawCover
-          : await fetchPosterFallback(title, title, category);
+          : await withTimeout(fetchPosterFallback(title, title, category), 3500, null);
 
-      const { data: existingRows } = await adminDb
-        .from('global_catalog')
-        .select('*')
-        .eq('source', source)
-        .eq('external_id', externalId)
-        .limit(1);
-
-      let catalogItem = Array.isArray(existingRows) ? existingRows[0] : null;
-
-      if (!catalogItem) {
-        const { data: inserted } = await adminDb
-          .from('global_catalog')
-          .insert({
-            source,
-            external_id: externalId,
-            category,
-            title,
-            original_title: cleanText(body.original_title, 200) || title,
-            year: normalizeYear(body.year),
-            duration_minutes: normalizePositiveInt(body.duration_minutes),
-            synopsis: cleanText(body.synopsis, 2000),
-            genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
-            cover_type: coverUrl ? 'wikidata_commons' : null,
-            cover_url: coverUrl || null,
-            wiki_url: isSafeHttpUrl(body.wiki_url) ? body.wiki_url : null,
-            created_by: auth.user.id,
-          })
-          .select('*')
-          .single();
-        catalogItem = inserted || null;
-      }
+      const catalogItem = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, {
+        source,
+        external_id: externalId,
+        category,
+        title,
+        original_title: cleanText(body.original_title, 200) || title,
+        year: normalizeYear(body.year),
+        duration_minutes: normalizePositiveInt(body.duration_minutes),
+        synopsis: cleanText(body.synopsis, 2000),
+        genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
+        cover_type: coverUrl ? 'wikidata_commons' : null,
+        cover_url: coverUrl || null,
+        wiki_url: isSafeHttpUrl(body.wiki_url) ? body.wiki_url : null,
+        created_by: auth.user.id,
+      });
 
       const roomItem = await maybeAddToUserRoom(auth, body, catalogItem);
       return sendJson(res, 200, { ok: true, item: catalogItem, room_item: roomItem });
@@ -534,7 +558,7 @@ export default async function handler(req, res) {
       wikiSummary?.thumbnail ||
       wikiSummary?.original_image ||
       (wdImage ? commonsImageUrl(wdImage, 700) : null) ||
-      (await fetchPosterFallback(title, originalTitle, category));
+      (await withTimeout(fetchPosterFallback(title, originalTitle, category), 3500, null));
 
     const synopsis =
       wikiSummary?.extract ||
@@ -592,12 +616,7 @@ export default async function handler(req, res) {
         .single();
       catalogItem = updated || existingCatalog;
     } else {
-      const { data: inserted } = await adminDb
-        .from('global_catalog')
-        .insert(catalogPayload)
-        .select('*')
-        .single();
-      catalogItem = inserted || null;
+      catalogItem = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, catalogPayload);
     }
 
     const roomItem = await maybeAddToUserRoom(auth, body, catalogItem);

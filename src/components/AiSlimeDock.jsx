@@ -104,6 +104,7 @@ export default function AiSlimeDock({
   const [catalogTitles, setCatalogTitles] = useState({});
   const [savingCatalogKey, setSavingCatalogKey] = useState('');
   const [catalogErrorKey, setCatalogErrorKey] = useState('');
+  const [catalogErrorMsg, setCatalogErrorMsg] = useState('');
 
   const dockRef = useRef(null);
   const messagesEndRef = useRef(null);
@@ -197,6 +198,7 @@ export default function AiSlimeDock({
 
     setSavingCatalogKey(key);
     setCatalogErrorKey('');
+    setCatalogErrorMsg('');
     try {
       const res = await apiFetch('/api/resolve', {
         method: 'POST',
@@ -218,8 +220,9 @@ export default function AiSlimeDock({
         onCatalogUpdated(res?.added || []);
       }
       if (onMoodChange) onMoodChange('excited');
-    } catch {
+    } catch (err) {
       setCatalogErrorKey(key);
+      setCatalogErrorMsg(err?.message || 'Error al guardar en catálogo');
     } finally {
       setSavingCatalogKey('');
     }
@@ -506,6 +509,14 @@ export default function AiSlimeDock({
                             <strong className="ai-dock-suggestion-title">{sug.title}</strong>
                             {sug.synopsis && (
                               <span className="ai-dock-suggestion-desc">{sug.synopsis}</span>
+                            )}
+                            {failedCat && catalogErrorMsg && (
+                              <span
+                                className="ai-dock-suggestion-desc"
+                                style={{ color: '#fda4af' }}
+                              >
+                                {catalogErrorMsg}
+                              </span>
                             )}
                           </div>
 
