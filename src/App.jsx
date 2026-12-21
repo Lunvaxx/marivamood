@@ -1006,9 +1006,9 @@ export default function App() {
             onSlimeTap={handleSlimeTap}
             onNavigate={setActiveView}
           />
-        ) : activeView === 'stats' || activeView === 'achievements' ? (
+       ) : activeView === 'stats' || activeView === 'achievements' ? (
           <StatsView
-            mode={activeView}
+            mode="stats"
             activeRoom={activeRoom}
             items={roomItems}
             reviewsCount={myVerifiedReviewsCount}

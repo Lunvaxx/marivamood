@@ -89,15 +89,6 @@ export default function UserMenu({
           <button
             type="button"
             role="menuitem"
-            className={`user-menu-item ${activeView === 'achievements' ? 'is-active' : ''}`}
-            onClick={() => goTo('achievements')}
-          >
-            Logros
-          </button>
-
-          <button
-            type="button"
-            role="menuitem"
             className={`user-menu-item ${activeView === 'customize' ? 'is-active' : ''}`}
             onClick={() => goTo('customize')}
           >
@@ -135,7 +126,7 @@ export default function UserMenu({
               onOpenInstallModal();
             }}
           >
-            Instalar app
+            Personalizar icono e instalar
           </button>
 
           <button
