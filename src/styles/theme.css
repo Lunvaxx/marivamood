@@ -4796,3 +4796,88 @@ a.btn-secondary {
   border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
+/* Contención y scroll limpio en resultados externos del catálogo */
+.catalog-remote-box {
+  height: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.catalog-remote-box .search-results {
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.catalog-remote-box .search-result-item {
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.catalog-remote-box .search-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.catalog-remote-box .search-result-header > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+
+.catalog-remote-box .search-result-header .hero-actions {
+  flex-shrink: 0;
+}
+
+/* Botones de plataformas "Ver ahora en..." y editor de ficha del catálogo */
+.catalog-watch-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.catalog-watch-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.catalog-editor-modal {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.catalog-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.catalog-watch-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.catalog-watch-editor-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 180px) 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .catalog-watch-editor-row {
+    grid-template-columns: 1fr;
+  }
+}

@@ -7,6 +7,23 @@ import { supabase } from '../lib/supabase.js';
 const POSTER_CACHE_KEY = 'marivamood_poster_cache_v4';
 const ITEMS_PER_PAGE = 60;
 
+const STREAMING_PLATFORMS = [
+  'Netflix',
+  'Prime Video',
+  'Disney+',
+  'Max',
+  'Movistar+',
+  'Apple TV+',
+  'SkyShowtime',
+  'Filmin',
+  'Crunchyroll',
+  'Rakuten TV',
+  'Atresplayer',
+  'RTVE Play',
+  'YouTube',
+  'Otra plataforma',
+];
+
 const FEATURED_STARTERS = [
   {
     source: 'wikidata',
@@ -176,474 +193,6 @@ const FEATURED_STARTERS = [
       'Huérfana y prodigio del ajedrez, Beth Harmon lucha contra las adicciones en su búsqueda por convertirse en la mejor jugadora del mundo en plena Guerra Fría.',
     accent: 'linear-gradient(135deg, #2b2d42 0%, #5c5470 55%, #352f44 100%)',
   },
-  {
-    source: 'wikidata',
-    external_id: 'Q23572',
-    category: 'series',
-    title: 'Juego de tronos',
-    original_title: 'Game of Thrones',
-    year: 2011,
-    seasons: 8,
-    genres: ['Fantasía', 'Drama', 'Aventura'],
-    synopsis:
-      'Varias casas nobles luchan por el control del Trono de Hierro de los Siete Reinos mientras una antigua amenaza resurge más allá del Muro.',
-    accent: 'linear-gradient(135deg, #1b2028 0%, #3a4759 55%, #23272e 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q163872',
-    category: 'movie',
-    title: 'El caballero oscuro',
-    original_title: 'The Dark Knight',
-    year: 2008,
-    duration_minutes: 152,
-    genres: ['Acción', 'Crimen', 'Drama'],
-    synopsis:
-      'Batman, el teniente Gordon y el fiscal Harvey Dent se enfrentan al Joker, una mente criminal que sumerge Gotham en el caos.',
-    accent: 'linear-gradient(135deg, #0d1321 0%, #1d2d44 55%, #3e5c76 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q536250',
-    category: 'series',
-    title: 'Ataque a los titanes',
-    original_title: 'Attack on Titan',
-    year: 2013,
-    seasons: 4,
-    genres: ['Animación', 'Acción', 'Fantasía'],
-    synopsis:
-      'Tras la destrucción de su ciudad por gigantes devoradores de humanos, Eren Jaeger jura erradicar a los titanes junto al Cuerpo de Exploración.',
-    accent: 'linear-gradient(135deg, #3b1c1c 0%, #6b2d2d 55%, #2b2623 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q109116',
-    category: 'movie',
-    title: 'El señor de los anillos: La comunidad del anillo',
-    original_title: 'The Lord of the Rings: The Fellowship of the Ring',
-    year: 2001,
-    duration_minutes: 178,
-    genres: ['Fantasía', 'Aventura'],
-    synopsis:
-      'Un joven hobbit recibe el Anillo Único y emprende junto a ocho compañeros un peligroso viaje hacia el Monte del Destino para destruirlo.',
-    accent: 'linear-gradient(135deg, #1b3022 0%, #3d5a45 55%, #6b5b3e 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q117396',
-    category: 'series',
-    title: 'Death Note',
-    original_title: 'Death Note',
-    year: 2006,
-    seasons: 1,
-    genres: ['Animación', 'Suspense', 'Misterio'],
-    synopsis:
-      'Un estudiante brillante encuentra un cuaderno sobrenatural capaz de matar a cualquier persona cuyo nombre se escriba en él, desatando un duelo mental con el detective L.',
-    accent: 'linear-gradient(135deg, #141418 0%, #2f2f3a 55%, #4a1c1c 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q25186',
-    category: 'movie',
-    title: 'Matrix',
-    original_title: 'The Matrix',
-    year: 1999,
-    duration_minutes: 136,
-    genres: ['Ciencia ficción', 'Acción'],
-    synopsis:
-      'Un programador descubre que la realidad que percibe es una simulación creada por máquinas y se une a la rebelión liderada por Morfeo.',
-    accent: 'linear-gradient(135deg, #0b2418 0%, #164a32 55%, #0e1a14 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q30184998',
-    category: 'series',
-    title: 'La casa de papel',
-    original_title: 'Money Heist',
-    year: 2017,
-    seasons: 5,
-    genres: ['Crimen', 'Suspense', 'Drama'],
-    synopsis:
-      'Un enigmático hombre conocido como El Profesor recluta a ocho especialistas para ejecutar el mayor atraco de la historia en la Fábrica Nacional de Moneda y Timbre.',
-    accent: 'linear-gradient(135deg, #4a0d14 0%, #8c1c28 55%, #1f1f24 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q25043',
-    category: 'movie',
-    title: 'El club de la lucha',
-    original_title: 'Fight Club',
-    year: 1999,
-    duration_minutes: 139,
-    genres: ['Drama', 'Suspense'],
-    synopsis:
-      'Un oficinista insomne y un carismático vendedor de jabón fundan un club clandestino de pelea que evoluciona hacia algo mucho mayor.',
-    accent: 'linear-gradient(135deg, #2e1526 0%, #5c2849 55%, #1c1b22 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q18391',
-    category: 'series',
-    title: 'The Office',
-    original_title: 'The Office',
-    year: 2005,
-    seasons: 9,
-    genres: ['Comedia'],
-    synopsis:
-      'Un equipo de documentalistas sigue el día a día de los peculiares empleados de la sucursal de Scranton de la papelera Dunder Mifflin.',
-    accent: 'linear-gradient(135deg, #1d2d44 0%, #3d5a80 55%, #293241 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q2831',
-    category: 'movie',
-    title: 'Pulp Fiction',
-    original_title: 'Pulp Fiction',
-    year: 1994,
-    duration_minutes: 154,
-    genres: ['Crimen', 'Drama'],
-    synopsis:
-      'Las vidas de dos sicarios, un boxeador, la esposa de un gánster y dos atracadores se entrelazan en cuatro historias de violencia y redención en Los Ángeles.',
-    accent: 'linear-gradient(135deg, #3d2217 0%, #7a4229 55%, #261812 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q192837',
-    category: 'series',
-    title: 'Sherlock',
-    original_title: 'Sherlock',
-    year: 2010,
-    seasons: 4,
-    genres: ['Misterio', 'Crimen', 'Drama'],
-    synopsis:
-      'Una adaptación contemporánea en la que Sherlock Holmes y el doctor John Watson resuelven complejos crímenes en el Londres del siglo XXI.',
-    accent: 'linear-gradient(135deg, #152238 0%, #2b4570 55%, #1c2536 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q18154821',
-    category: 'movie',
-    title: 'Your Name',
-    original_title: 'Your Name',
-    year: 2016,
-    duration_minutes: 106,
-    genres: ['Animación', 'Romance', 'Fantasía'],
-    synopsis:
-      'Dos adolescentes que no se conocen descubren que intercambian sus cuerpos de forma intermitente y comienzan a comunicarse dejando notas.',
-    accent: 'linear-gradient(135deg, #1d2659 0%, #48468c 55%, #7a3e65 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q181677',
-    category: 'series',
-    title: 'Peaky Blinders',
-    original_title: 'Peaky Blinders',
-    year: 2013,
-    seasons: 6,
-    genres: ['Crimen', 'Drama'],
-    synopsis:
-      'En el Birmingham de posguerra, la ambiciosa banda liderada por Tommy Shelby expande su imperio criminal frente a rivales y autoridades.',
-    accent: 'linear-gradient(135deg, #1f2226 0%, #3c434a 55%, #292522 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q603728',
-    category: 'movie',
-    title: 'El lobo de Wall Street',
-    original_title: 'The Wolf of Wall Street',
-    year: 2013,
-    duration_minutes: 180,
-    genres: ['Biografía', 'Comedia', 'Crimen'],
-    synopsis:
-      'Basada en la historia real de Jordan Belfort, desde su fulgurante ascenso como corredor de bolsa en Nueva York hasta su caída por fraude.',
-    accent: 'linear-gradient(135deg, #1c2b3a 0%, #385878 55%, #1c232b 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q1145764',
-    category: 'series',
-    title: 'Rick y Morty',
-    original_title: 'Rick and Morty',
-    year: 2013,
-    seasons: 7,
-    genres: ['Animación', 'Ciencia ficción', 'Comedia'],
-    synopsis:
-      'Un científico genio y excéntrico arrastra a su nieto Morty a peligrosas aventuras interdimensionales por todo el multiverso.',
-    accent: 'linear-gradient(135deg, #123638 0%, #246a6e 55%, #2c4a2e 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q192724',
-    category: 'movie',
-    title: 'Gladiator',
-    original_title: 'Gladiator',
-    year: 2000,
-    duration_minutes: 155,
-    genres: ['Acción', 'Drama', 'Aventura'],
-    synopsis:
-      'Traicionado por el corrupto hijo del emperador, un general romano es reducido a la esclavitud y lucha como gladiador en el Coliseo para vengar a su familia.',
-    accent: 'linear-gradient(135deg, #3b2d1f 0%, #73573b 55%, #2b231c 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q56479087',
-    category: 'series',
-    title: 'The Boys',
-    original_title: 'The Boys',
-    year: 2019,
-    seasons: 4,
-    genres: ['Acción', 'Ciencia ficción', 'Comedia negra'],
-    synopsis:
-      'Un grupo de vigilantes se propone desenmascarar y frenar a los superhéroes corruptos que abusan de sus poderes bajo el amparo de una megacorporación.',
-    accent: 'linear-gradient(135deg, #1c2236 0%, #38446b 55%, #5c1d24 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q134773',
-    category: 'movie',
-    title: 'Forrest Gump',
-    original_title: 'Forrest Gump',
-    year: 1994,
-    duration_minutes: 142,
-    genres: ['Drama', 'Romance'],
-    synopsis:
-      'A través de varias décadas, un hombre bondadoso de Alabama presencia y participa sin proponérselo en algunos de los momentos clave del siglo XX.',
-    accent: 'linear-gradient(135deg, #1f3340 0%, #3e6680 55%, #4a5d4e 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q54860489',
-    category: 'series',
-    title: 'Euphoria',
-    original_title: 'Euphoria',
-    year: 2019,
-    seasons: 2,
-    genres: ['Drama'],
-    synopsis:
-      'Un grupo de estudiantes de secundaria navega entre el amor, la amistad, las adicciones y la identidad en la era de las redes sociales.',
-    accent: 'linear-gradient(135deg, #2d1447 0%, #61268c 55%, #1d2a59 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q172241',
-    category: 'movie',
-    title: 'El padrino',
-    original_title: 'The Godfather',
-    year: 1972,
-    duration_minutes: 175,
-    genres: ['Crimen', 'Drama'],
-    synopsis:
-      'El envejecido patriarca de una dinastía criminal de Nueva York transfiere el control de su imperio clandestino a su reacio hijo menor.',
-    accent: 'linear-gradient(135deg, #261b17 0%, #4d362e 55%, #1c1715 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q18215129',
-    category: 'series',
-    title: 'Better Call Saul',
-    original_title: 'Better Call Saul',
-    year: 2015,
-    seasons: 6,
-    genres: ['Crimen', 'Drama'],
-    synopsis:
-      'La transformación gradual del abogado Jimmy McGill en el astuto y moralmente flexible Saul Goodman antes de conocer a Walter White.',
-    accent: 'linear-gradient(135deg, #3b2618 0%, #754b2f 55%, #2b241f 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q103474',
-    category: 'movie',
-    title: 'El silencio de los corderos',
-    original_title: 'The Silence of the Lambs',
-    year: 1991,
-    duration_minutes: 118,
-    genres: ['Suspense', 'Terror', 'Crimen'],
-    synopsis:
-      'Una joven cadete del FBI recurre a la ayuda del brillante y manipulador psiquiatra caníbal Hannibal Lecter para atrapar a otro asesino en serie.',
-    accent: 'linear-gradient(135deg, #1a2421 0%, #344741 55%, #211d1d 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q21935724',
-    category: 'series',
-    title: 'Black Mirror',
-    original_title: 'Black Mirror',
-    year: 2011,
-    seasons: 6,
-    genres: ['Ciencia ficción', 'Suspense', 'Drama'],
-    synopsis:
-      'Antología de relatos independientes que exploran el lado oscuro e inquietante de la tecnología moderna y su impacto en la sociedad.',
-    accent: 'linear-gradient(135deg, #12171f 0%, #263142 55%, #1a2930 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q2875',
-    category: 'movie',
-    title: 'Titanic',
-    original_title: 'Titanic',
-    year: 1997,
-    duration_minutes: 194,
-    genres: ['Romance', 'Drama'],
-    synopsis:
-      'Una joven aristócrata y un artista sin recursos se enamoran a bordo del lujoso transatlántico RMS Titanic durante su viaje inaugural.',
-    accent: 'linear-gradient(135deg, #12263a 0%, #244c73 55%, #192d3b 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q108672902',
-    category: 'series',
-    title: 'Miércoles',
-    original_title: 'Wednesday',
-    year: 2022,
-    seasons: 1,
-    genres: ['Comedia', 'Fantasía', 'Misterio'],
-    synopsis:
-      'Mientras estudia en la Academia Nunca Más, Miércoles Addams intenta dominar su habilidad psíquica e investigar una serie de asesinatos locales.',
-    accent: 'linear-gradient(135deg, #1d1829 0%, #3a3052 55%, #17161c 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q83495',
-    category: 'movie',
-    title: 'Avatar',
-    original_title: 'Avatar',
-    year: 2009,
-    duration_minutes: 162,
-    genres: ['Ciencia ficción', 'Aventura', 'Acción'],
-    synopsis:
-      'Un exmarine parapléjico enviado a la luna Pandora se debate entre cumplir sus órdenes o proteger el mundo alienígena que siente como su hogar.',
-    accent: 'linear-gradient(135deg, #0f2c3d 0%, #1e587a 55%, #1d4a46 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q79784',
-    category: 'series',
-    title: 'Friends',
-    original_title: 'Friends',
-    year: 1994,
-    seasons: 10,
-    genres: ['Comedia', 'Romance'],
-    synopsis:
-      'Seis amigos veinteañeros comparten risas, desamores y peripecias profesionales mientras viven en Manhattan.',
-    accent: 'linear-gradient(135deg, #2b1e3d 0%, #563c7a 55%, #3b2d4a 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q184843',
-    category: 'movie',
-    title: 'El castillo ambulante',
-    original_title: "Howl's Moving Castle",
-    year: 2004,
-    duration_minutes: 119,
-    genres: ['Animación', 'Fantasía', 'Aventura'],
-    synopsis:
-      'Transformada en anciana por la maldición de una bruja, una joven sombrerera busca refugio en el castillo mágico del misterioso mago Howl.',
-    accent: 'linear-gradient(135deg, #233342 0%, #466685 55%, #5c4b3b 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q48774746',
-    category: 'series',
-    title: 'Guardianes de la noche (Demon Slayer)',
-    original_title: 'Demon Slayer: Kimetsu no Yaiba',
-    year: 2019,
-    seasons: 4,
-    genres: ['Animación', 'Acción', 'Fantasía'],
-    synopsis:
-      'Tras el ataque de un demonio a su familia, Tanjiro Kamado se convierte en cazador de demonios para devolver la humanidad a su hermana Nezuko.',
-    accent: 'linear-gradient(135deg, #16332b 0%, #2c6656 55%, #4a2328 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q154958',
-    category: 'movie',
-    title: 'El show de Truman',
-    original_title: 'The Truman Show',
-    year: 1998,
-    duration_minutes: 103,
-    genres: ['Comedia', 'Drama', 'Ciencia ficción'],
-    synopsis:
-      'Un hombre descubre poco a poco que toda su vida ha sido un gigantesco programa de telerrealidad transmitido en directo las 24 horas.',
-    accent: 'linear-gradient(135deg, #1b364a 0%, #366c94 55%, #2b4a5e 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q89281794',
-    category: 'series',
-    title: 'Jujutsu Kaisen',
-    original_title: 'Jujutsu Kaisen',
-    year: 2020,
-    seasons: 2,
-    genres: ['Animación', 'Acción', 'Fantasía'],
-    synopsis:
-      'Yuji Itadori ingiere un talismán maldito para salvar a sus amigos y entra en una escuela de hechicería para combatir maldiciones.',
-    accent: 'linear-gradient(135deg, #181d36 0%, #303a6b 55%, #4a1c2e 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q103360',
-    category: 'movie',
-    title: 'Cadena perpetua',
-    original_title: 'The Shawshank Redemption',
-    year: 1994,
-    duration_minutes: 142,
-    genres: ['Drama'],
-    synopsis:
-      'Condenado injustamente a cadena perpetua, un banquero forja una profunda amistad en prisión mientras mantiene viva la esperanza de libertad.',
-    accent: 'linear-gradient(135deg, #1d262e 0%, #3a4c5c 55%, #293036 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q4354534',
-    category: 'series',
-    title: 'Chernobyl',
-    original_title: 'Chernobyl',
-    year: 2019,
-    seasons: 1,
-    genres: ['Drama', 'Historia'],
-    synopsis:
-      'Crónica de los sacrificios y las decisiones políticas y científicas tras el desastre nuclear ocurrido en abril de 1986 en la Unión Soviética.',
-    accent: 'linear-gradient(135deg, #1e2421 0%, #3c4742 55%, #4a4735 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q191532',
-    category: 'movie',
-    title: 'Shutter Island',
-    original_title: 'Shutter Island',
-    year: 2010,
-    duration_minutes: 138,
-    genres: ['Suspense', 'Misterio', 'Drama'],
-    synopsis:
-      'En 1954, dos agentes federales viajan a un hospital psiquiátrico aislado en una isla para investigar la inexplicable desaparición de una paciente.',
-    accent: 'linear-gradient(135deg, #142229 0%, #284452 55%, #1c282e 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q60531591',
-    category: 'series',
-    title: 'El juego del calamar',
-    original_title: 'Squid Game',
-    year: 2021,
-    seasons: 2,
-    genres: ['Suspense', 'Drama', 'Acción'],
-    synopsis:
-      'Cientos de personas con graves problemas económicos aceptan competir en juegos infantiles con consecuencias mortales por un premio multimillonario.',
-    accent: 'linear-gradient(135deg, #14332d 0%, #28665a 55%, #6b1d3a 100%)',
-  },
-  {
-    source: 'wikidata',
-    external_id: 'Q221109',
-    category: 'movie',
-    title: 'Whiplash',
-    original_title: 'Whiplash',
-    year: 2014,
-    duration_minutes: 106,
-    genres: ['Drama', 'Música'],
-    synopsis:
-      'Un joven y ambicioso baterista de jazz se somete a los métodos extremos y implacables de un exigente director de conservatorio.',
-    accent: 'linear-gradient(135deg, #2b1f14 0%, #573e28 55%, #1f1a17 100%)',
-  },
 ];
 
 const FALLBACK_GRADIENTS = [
@@ -676,6 +225,15 @@ function normalizeTitleKey(title) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
+}
+
+function getItemWatchLinks(item) {
+  const raw = Array.isArray(item?.watch_links)
+    ? item.watch_links
+    : Array.isArray(item?.metadata?.watch_links)
+      ? item.metadata.watch_links
+      : [];
+  return raw.filter((entry) => entry?.platform && getSafeHref(entry?.url));
 }
 
 function getVisiblePageNumbers(current, total) {
@@ -741,10 +299,20 @@ export default function CatalogView({
   const [feedback, setFeedback] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
 
-  const [posterEditorItem, setPosterEditorItem] = useState(null);
-  const [posterUrlInput, setPosterUrlInput] = useState('');
-  const [savingPoster, setSavingPoster] = useState(false);
-  const [posterError, setPosterError] = useState('');
+  // Estado del editor completo de ficha (Admin)
+  const [editorItem, setEditorItem] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editOriginalTitle, setEditOriginalTitle] = useState('');
+  const [editCategory, setEditCategory] = useState('movie');
+  const [editYear, setEditYear] = useState('');
+  const [editDuration, setEditDuration] = useState('');
+  const [editSeasons, setEditSeasons] = useState('');
+  const [editGenresText, setEditGenresText] = useState('');
+  const [editSynopsis, setEditSynopsis] = useState('');
+  const [editCoverUrl, setEditCoverUrl] = useState('');
+  const [editWatchLinks, setEditWatchLinks] = useState([]);
+  const [savingEditor, setSavingEditor] = useState(false);
+  const [editorError, setEditorError] = useState('');
 
   const loadGlobalCatalog = useCallback(async () => {
     setLoadingCatalog(true);
@@ -913,49 +481,89 @@ export default function CatalogView({
     return getSafeHref(item.cover_url) || getSafeHref(posterMap[pKey]) || null;
   }
 
-  function openPosterEditor(item) {
-    setPosterEditorItem(item);
-    setPosterUrlInput(getResolvedCover(item) || '');
-    setPosterError('');
+  function openItemEditor(item) {
+    setEditorItem(item);
+    setEditTitle(item.title || '');
+    setEditOriginalTitle(item.original_title || '');
+    setEditCategory(item.category === 'series' ? 'series' : 'movie');
+    setEditYear(item.year ? String(item.year) : '');
+    setEditDuration(item.duration_minutes ? String(item.duration_minutes) : '');
+    setEditSeasons(item.seasons ? String(item.seasons) : '');
+    setEditGenresText(Array.isArray(item.genres) ? item.genres.join(', ') : '');
+    setEditSynopsis(item.synopsis || '');
+    setEditCoverUrl(getResolvedCover(item) || '');
+    const existingLinks = getItemWatchLinks(item);
+    setEditWatchLinks(
+      existingLinks.length > 0
+        ? existingLinks.map((l) => ({ platform: l.platform, url: l.url }))
+        : []
+    );
+    setEditorError('');
   }
 
-  async function persistAdminCover(targetItem, nextUrl) {
-    setSavingPoster(true);
-    setPosterError('');
+  async function saveCatalogEditor(overrideCoverUrl = undefined) {
+    if (!editorItem) return;
+    const cleanTitle = editTitle.trim();
+    if (!cleanTitle) {
+      setEditorError('El título no puede estar vacío.');
+      return;
+    }
+
+    setSavingEditor(true);
+    setEditorError('');
+
+    const nextCover =
+      overrideCoverUrl !== undefined ? overrideCoverUrl : editCoverUrl.trim();
+    const parsedGenres = editGenresText
+      .split(',')
+      .map((g) => g.trim())
+      .filter(Boolean);
+    const validWatchLinks = editWatchLinks
+      .map((l) => ({
+        platform: String(l.platform || '').trim(),
+        url: String(l.url || '').trim(),
+      }))
+      .filter((l) => l.platform && l.url);
 
     try {
       const res = await apiFetch('/api/resolve', {
         method: 'POST',
         body: {
-          action: 'set_cover',
-          catalog_id: targetItem.id || null,
-          source: targetItem.source || 'wikidata',
-          external_id: targetItem.external_id || null,
-          category: targetItem.category === 'series' ? 'series' : 'movie',
-          title: targetItem.title,
-          original_title: targetItem.original_title || null,
-          year: targetItem.year ?? null,
-          duration_minutes: targetItem.duration_minutes ?? null,
-          seasons: targetItem.seasons ?? null,
-          synopsis: targetItem.synopsis || null,
-          genres: Array.isArray(targetItem.genres) ? targetItem.genres : [],
-          cover_url: nextUrl || '',
+          action: 'update_item',
+          catalog_id: editorItem.id || null,
+          source: editorItem.source || 'wikidata',
+          external_id: editorItem.external_id || null,
+          match_title: editorItem.title,
+          category: editCategory,
+          title: cleanTitle,
+          original_title: editOriginalTitle.trim() || null,
+          year: editYear ? Number(editYear) : null,
+          duration_minutes:
+            editCategory === 'movie' && editDuration ? Number(editDuration) : null,
+          seasons: editCategory === 'series' && editSeasons ? Number(editSeasons) : null,
+          genres: parsedGenres,
+          synopsis: editSynopsis.trim() || null,
+          cover_url: nextCover || '',
+          watch_links: validWatchLinks,
         },
       });
 
       const saved = res?.item;
-      if (saved) {
-        setCatalogItems((prev) => [
-          saved,
-          ...prev.filter(
-            (entry) =>
-              entry.id !== saved.id &&
-              normalizeTitleKey(entry.title) !== normalizeTitleKey(saved.title)
-          ),
-        ]);
+      if (!saved) {
+        throw new Error('No se recibió confirmación del servidor.');
       }
 
-      const pKey = `${targetItem.category || 'movie'}:${normalizeTitleKey(targetItem.title)}`;
+      setCatalogItems((prev) => [
+        saved,
+        ...prev.filter(
+          (entry) =>
+            entry.id !== saved.id &&
+            normalizeTitleKey(entry.title) !== normalizeTitleKey(editorItem.title) &&
+            normalizeTitleKey(entry.title) !== normalizeTitleKey(saved.title)
+        ),
+      ]);
+
+      const pKey = `${saved.category || 'movie'}:${normalizeTitleKey(saved.title)}`;
       setBrokenPosters((prev) => {
         const next = new Set(prev);
         next.delete(pKey);
@@ -963,44 +571,42 @@ export default function CatalogView({
       });
       setPosterMap((prev) => {
         const next = { ...prev };
-        if (nextUrl) next[pKey] = nextUrl;
+        if (nextCover) next[pKey] = nextCover;
         else delete next[pKey];
         writePosterCache(next);
         return next;
       });
 
-      setPosterEditorItem(null);
+      setEditorItem(null);
       setFeedback({
         type: 'ok',
-        text: nextUrl
-          ? `Portada de «${targetItem.title}» actualizada para todo el catálogo.`
-          : `Portada personalizada de «${targetItem.title}» eliminada.`,
+        text: `Ficha de «${saved.title}» actualizada correctamente.`,
       });
       if (onMoodChange) onMoodChange('excited');
     } catch (err) {
-      setPosterError(err?.message || 'No se pudo guardar la portada.');
+      setEditorError(err?.message || 'No se pudieron guardar los cambios.');
     } finally {
-      setSavingPoster(false);
+      setSavingEditor(false);
     }
   }
 
   async function handleAdminPosterFileUpload(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
-    if (!file || !posterEditorItem || !supabase) return;
+    if (!file || !editorItem || !supabase) return;
 
     if (!file.type.startsWith('image/')) {
-      setPosterError('Selecciona una imagen válida (JPG, PNG o WebP).');
+      setEditorError('Selecciona una imagen válida (JPG, PNG o WebP).');
       return;
     }
 
     if (file.size > 4 * 1024 * 1024) {
-      setPosterError('La imagen no puede superar 4 MB.');
+      setEditorError('La imagen no puede superar 4 MB.');
       return;
     }
 
-    setSavingPoster(true);
-    setPosterError('');
+    setSavingEditor(true);
+    setEditorError('');
 
     try {
       const { data: userData } = await supabase.auth.getUser();
@@ -1012,7 +618,7 @@ export default function CatalogView({
           .toLowerCase()
           .replace(/[^a-z0-9]/g, '') || 'jpg';
       const slug =
-        normalizeTitleKey(posterEditorItem.title)
+        normalizeTitleKey(editTitle || editorItem.title)
           .replace(/[^a-z0-9]+/g, '-')
           .slice(0, 32) || 'poster';
       const filePath = `${uid}/catalog-posters/${slug}-${Date.now()}.${ext}`;
@@ -1027,10 +633,11 @@ export default function CatalogView({
       const publicUrl = pub?.publicUrl;
       if (!publicUrl) throw new Error('No se pudo obtener el enlace público de la imagen.');
 
-      await persistAdminCover(posterEditorItem, publicUrl);
+      setEditCoverUrl(publicUrl);
+      await saveCatalogEditor(publicUrl);
     } catch (err) {
-      setPosterError(err?.message || 'No se pudo subir la imagen al almacenamiento.');
-      setSavingPoster(false);
+      setEditorError(err?.message || 'No se pudo subir la imagen al almacenamiento.');
+      setSavingEditor(false);
     }
   }
 
@@ -1097,7 +704,10 @@ export default function CatalogView({
   function handleFilterTypeChange(nextType) {
     setFilterType(nextType);
     setCurrentPage(1);
-    if (searchQuery.trim().length >= 2 && (nextType === 'movie' || nextType === 'series' || nextType === 'all')) {
+    if (
+      searchQuery.trim().length >= 2 &&
+      (nextType === 'movie' || nextType === 'series' || nextType === 'all')
+    ) {
       runRemoteSearch(searchQuery, nextType);
     }
   }
@@ -1115,7 +725,7 @@ export default function CatalogView({
         if (!activeRoom) {
           setFeedback({
             type: 'info',
-            text: `«${item.title}» ya está en el catálogo. Crea o elige una sala en «Salas y Listas» para guardarla en tu lista.`,
+            text: `«${item.title}» ya está en el catálogo. Crea o elige una sala en «Salas» para guardarla en tu lista.`,
           });
           return;
         }
@@ -1230,7 +840,8 @@ export default function CatalogView({
         <div>
           <h2 className="panel-title">Catálogo de Películas y Series</h2>
           <p className="panel-subtitle">
-            Toca cualquier título para abrir su ficha, guardarlo en tu sala o buscar uno nuevo.
+            Toca cualquier título para abrir su ficha, ver dónde está disponible o guardarlo en tu
+            sala.
           </p>
         </div>
 
@@ -1335,10 +946,8 @@ export default function CatalogView({
             <div className="search-results">
               {remoteSearchResults.slice(0, 8).map((rem) => {
                 const key = `${rem.source}:${rem.external_id}`;
-                const showMovieBtn =
-                  filterType !== 'series' && rem.category !== 'series';
-                const showSeriesBtn =
-                  filterType !== 'movie' && rem.category !== 'movie';
+                const showMovieBtn = filterType !== 'series' && rem.category !== 'series';
+                const showSeriesBtn = filterType !== 'movie' && rem.category !== 'movie';
 
                 return (
                   <div key={key} className="search-result-item">
@@ -1405,6 +1014,7 @@ export default function CatalogView({
 
               const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
               const safeCover = getResolvedCover(item);
+              const watchLinks = getItemWatchLinks(item);
               const metaLine = [
                 item.year,
                 item.category === 'series'
@@ -1499,15 +1109,22 @@ export default function CatalogView({
                     <h3 className="catalog-card-title">{item.title}</h3>
                     <div className="catalog-card-meta">{metaLine}</div>
 
-                    {Array.isArray(item.genres) && item.genres.length > 0 && (
+                    {(Array.isArray(item.genres) && item.genres.length > 0) ||
+                    watchLinks.length > 0 ? (
                       <div className="catalog-genres-row">
-                        {item.genres.slice(0, 2).map((g) => (
-                          <span key={g} className="catalog-genre-pill">
-                            {g}
+                        {Array.isArray(item.genres) &&
+                          item.genres.slice(0, 2).map((g) => (
+                            <span key={g} className="catalog-genre-pill">
+                              {g}
+                            </span>
+                          ))}
+                        {watchLinks.slice(0, 2).map((link, lIdx) => (
+                          <span key={`${link.platform}-${lIdx}`} className="catalog-genre-pill">
+                            ▶ {link.platform}
                           </span>
                         ))}
                       </div>
-                    )}
+                    ) : null}
 
                     <p className="catalog-card-synopsis">
                       {item.synopsis || 'Ficha disponible en el catálogo compartido.'}
@@ -1578,6 +1195,11 @@ export default function CatalogView({
                   <div className="hero-eyebrow">
                     {selectedDetail.category === 'series' ? 'Serie' : 'Película'}
                     {selectedDetail.year ? ` · ${selectedDetail.year}` : ''}
+                    {selectedDetail.category === 'series' && selectedDetail.seasons
+                      ? ` · ${selectedDetail.seasons} temp.`
+                      : selectedDetail.duration_minutes
+                        ? ` · ${selectedDetail.duration_minutes} min`
+                        : ''}
                   </div>
                   <h3 className="panel-title">{selectedDetail.title}</h3>
                 </div>
@@ -1612,6 +1234,29 @@ export default function CatalogView({
                 {selectedDetail.synopsis || 'Sin sinopsis disponible todavía.'}
               </p>
 
+              {(() => {
+                const detailWatchLinks = getItemWatchLinks(selectedDetail);
+                if (detailWatchLinks.length === 0) return null;
+                return (
+                  <div className="catalog-watch-section">
+                    <div className="category-group-label">DÓNDE VER</div>
+                    <div className="hero-actions">
+                      {detailWatchLinks.map((link, idx) => (
+                        <a
+                          key={`${link.platform}-${idx}`}
+                          className="btn-primary catalog-watch-btn"
+                          href={getSafeHref(link.url)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          ▶ Ver ahora en {link.platform}
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
               <div className="hero-actions">
                 {(() => {
                   const detailRoomEntry =
@@ -1623,7 +1268,7 @@ export default function CatalogView({
                     return (
                       <button
                         type="button"
-                        className="btn-primary"
+                        className="btn-secondary"
                         onClick={() => {
                           setSelectedDetail(null);
                           onNavigate('rooms');
@@ -1658,10 +1303,10 @@ export default function CatalogView({
                     onClick={() => {
                       const target = selectedDetail;
                       setSelectedDetail(null);
-                      openPosterEditor(target);
+                      openItemEditor(target);
                     }}
                   >
-                    Cambiar portada
+                    Editar ficha y portada
                   </button>
                 )}
 
@@ -1682,98 +1327,332 @@ export default function CatalogView({
         )}
 
       {isAdmin &&
-        posterEditorItem &&
+        editorItem &&
         createPortal(
           <div
             className="modal-backdrop"
             role="dialog"
             aria-modal="true"
-            onClick={() => !savingPoster && setPosterEditorItem(null)}
+            onClick={() => !savingEditor && setEditorItem(null)}
           >
             <div
-              className="liquid-card modal-card"
+              className="liquid-card modal-card catalog-editor-modal"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="modal-header-row">
                 <div className="modal-header-info">
-                  <div className="hero-eyebrow">Administrador · Portada</div>
-                  <h3 className="panel-title">{posterEditorItem.title}</h3>
+                  <div className="hero-eyebrow">Administrador · Editar ficha</div>
+                  <h3 className="panel-title">{editorItem.title}</h3>
                 </div>
                 <button
                   type="button"
                   className="mini-btn modal-close-btn"
-                  disabled={savingPoster}
-                  onClick={() => setPosterEditorItem(null)}
+                  disabled={savingEditor}
+                  onClick={() => setEditorItem(null)}
                 >
                   Cerrar
                 </button>
               </div>
 
-              {posterError && (
+              {editorError && (
                 <div className="form-alert is-error" role="status">
-                  {posterError}
+                  {editorError}
                 </div>
               )}
-
-              <div className="custom-list-box poster-upload-box">
-                <div className="search-result-title">Opción 1 · Subir foto desde tu dispositivo</div>
-                <p className="panel-subtitle">
-                  Sube un póster en JPG, PNG o WebP (máx. 4 MB). Quedará guardado en el catálogo
-                  para todos.
-                </p>
-                <label className="btn-primary avatar-upload-label">
-                  {savingPoster ? 'Subiendo imagen…' : 'Elegir imagen y guardar'}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    hidden
-                    disabled={savingPoster}
-                    onChange={handleAdminPosterFileUpload}
-                  />
-                </label>
-              </div>
 
               <form
                 className="auth-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  persistAdminCover(posterEditorItem, posterUrlInput.trim());
+                  saveCatalogEditor();
                 }}
               >
+                <div className="catalog-editor-grid">
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="edit-item-title">
+                      Título en español
+                    </label>
+                    <input
+                      id="edit-item-title"
+                      type="text"
+                      className="field-input"
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                      disabled={savingEditor}
+                      required
+                    />
+                  </div>
+
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="edit-item-orig-title">
+                      Título original
+                    </label>
+                    <input
+                      id="edit-item-orig-title"
+                      type="text"
+                      className="field-input"
+                      value={editOriginalTitle}
+                      onChange={(e) => setEditOriginalTitle(e.target.value)}
+                      disabled={savingEditor}
+                    />
+                  </div>
+
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="edit-item-category">
+                      Tipo
+                    </label>
+                    <select
+                      id="edit-item-category"
+                      className="field-input"
+                      value={editCategory}
+                      onChange={(e) => setEditCategory(e.target.value)}
+                      disabled={savingEditor}
+                    >
+                      <option value="movie">Película</option>
+                      <option value="series">Serie</option>
+                    </select>
+                  </div>
+
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="edit-item-year">
+                      Año
+                    </label>
+                    <input
+                      id="edit-item-year"
+                      type="number"
+                      min="1880"
+                      max="2100"
+                      className="field-input"
+                      placeholder="Ej. 2017"
+                      value={editYear}
+                      onChange={(e) => setEditYear(e.target.value)}
+                      disabled={savingEditor}
+                    />
+                  </div>
+
+                  {editCategory === 'movie' ? (
+                    <div className="field-group">
+                      <label className="field-label" htmlFor="edit-item-duration">
+                        Duración (minutos)
+                      </label>
+                      <input
+                        id="edit-item-duration"
+                        type="number"
+                        min="1"
+                        max="1000"
+                        className="field-input"
+                        placeholder="Ej. 125"
+                        value={editDuration}
+                        onChange={(e) => setEditDuration(e.target.value)}
+                        disabled={savingEditor}
+                      />
+                    </div>
+                  ) : (
+                    <div className="field-group">
+                      <label className="field-label" htmlFor="edit-item-seasons">
+                        Temporadas
+                      </label>
+                      <input
+                        id="edit-item-seasons"
+                        type="number"
+                        min="1"
+                        max="100"
+                        className="field-input"
+                        placeholder="Ej. 2"
+                        value={editSeasons}
+                        onChange={(e) => setEditSeasons(e.target.value)}
+                        disabled={savingEditor}
+                      />
+                    </div>
+                  )}
+
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="edit-item-genres">
+                      Géneros (separados por comas)
+                    </label>
+                    <input
+                      id="edit-item-genres"
+                      type="text"
+                      className="field-input"
+                      placeholder="Animación, Fantasía, Aventura"
+                      value={editGenresText}
+                      onChange={(e) => setEditGenresText(e.target.value)}
+                      disabled={savingEditor}
+                    />
+                  </div>
+                </div>
+
                 <div className="field-group">
-                  <label className="field-label" htmlFor="admin-poster-url">
-                    Opción 2 · Pegar enlace directo de imagen (https://…)
+                  <label className="field-label" htmlFor="edit-item-synopsis">
+                    Sinopsis
                   </label>
-                  <input
-                    id="admin-poster-url"
-                    type="url"
+                  <textarea
+                    id="edit-item-synopsis"
+                    rows={3}
                     className="field-input"
-                    placeholder="https://ejemplo.com/poster.jpg"
-                    value={posterUrlInput}
-                    onChange={(e) => setPosterUrlInput(e.target.value)}
-                    disabled={savingPoster}
+                    value={editSynopsis}
+                    onChange={(e) => setEditSynopsis(e.target.value)}
+                    disabled={savingEditor}
                   />
+                </div>
+
+                <div className="custom-list-box poster-upload-box">
+                  <div className="search-result-title">Portada / Póster</div>
+                  <div className="hero-actions">
+                    <label className="btn-secondary avatar-upload-label">
+                      {savingEditor ? 'Subiendo…' : 'Subir foto desde dispositivo'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        hidden
+                        disabled={savingEditor}
+                        onChange={handleAdminPosterFileUpload}
+                      />
+                    </label>
+                    {editCoverUrl && (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={savingEditor}
+                        onClick={() => setEditCoverUrl('')}
+                      >
+                        Quitar portada
+                      </button>
+                    )}
+                  </div>
+                  <div className="field-group">
+                    <label className="field-label" htmlFor="edit-item-cover-url">
+                      O pega enlace directo de imagen (https://…)
+                    </label>
+                    <input
+                      id="edit-item-cover-url"
+                      type="url"
+                      className="field-input"
+                      placeholder="https://ejemplo.com/poster.jpg"
+                      value={editCoverUrl}
+                      onChange={(e) => setEditCoverUrl(e.target.value)}
+                      disabled={savingEditor}
+                    />
+                  </div>
+                </div>
+
+                <div className="custom-list-box">
+                  <div className="search-result-header">
+                    <div>
+                      <div className="search-result-title">
+                        Botones «Ver ahora en…» (plataformas)
+                      </div>
+                      <p className="panel-subtitle">
+                        Añade una o varias plataformas con su enlace directo para ver este título.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={savingEditor}
+                      onClick={() =>
+                        setEditWatchLinks((prev) => [
+                          ...prev,
+                          { platform: 'Netflix', url: '' },
+                        ])
+                      }
+                    >
+                      + Añadir plataforma
+                    </button>
+                  </div>
+
+                  {editWatchLinks.length > 0 && (
+                    <div className="catalog-watch-editor-list">
+                      {editWatchLinks.map((link, idx) => (
+                        <div key={idx} className="catalog-watch-editor-row">
+                          <select
+                            className="field-input"
+                            value={
+                              STREAMING_PLATFORMS.includes(link.platform)
+                                ? link.platform
+                                : 'Otra plataforma'
+                            }
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditWatchLinks((prev) =>
+                                prev.map((entry, i) =>
+                                  i === idx
+                                    ? {
+                                        ...entry,
+                                        platform: val === 'Otra plataforma' ? '' : val,
+                                      }
+                                    : entry
+                                )
+                              );
+                            }}
+                            disabled={savingEditor}
+                          >
+                            {STREAMING_PLATFORMS.map((plat) => (
+                              <option key={plat} value={plat}>
+                                {plat}
+                              </option>
+                            ))}
+                          </select>
+
+                          {!STREAMING_PLATFORMS.slice(0, -1).includes(link.platform) && (
+                            <input
+                              type="text"
+                              className="field-input"
+                              placeholder="Nombre plataforma"
+                              value={link.platform}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditWatchLinks((prev) =>
+                                  prev.map((entry, i) =>
+                                    i === idx ? { ...entry, platform: val } : entry
+                                  )
+                                );
+                              }}
+                              disabled={savingEditor}
+                            />
+                          )}
+
+                          <input
+                            type="url"
+                            className="field-input"
+                            placeholder="https://www.netflix.com/title/..."
+                            value={link.url}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditWatchLinks((prev) =>
+                                prev.map((entry, i) =>
+                                  i === idx ? { ...entry, url: val } : entry
+                                )
+                              );
+                            }}
+                            disabled={savingEditor}
+                          />
+
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            disabled={savingEditor}
+                            onClick={() =>
+                              setEditWatchLinks((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            aria-label="Quitar plataforma"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <div className="hero-actions">
                   <button
                     type="submit"
                     className="btn-primary"
-                    disabled={savingPoster || !posterUrlInput.trim()}
+                    disabled={savingEditor || !editTitle.trim()}
                   >
-                    {savingPoster ? 'Guardando…' : 'Guardar enlace'}
+                    {savingEditor ? 'Guardando cambios…' : 'Guardar ficha completa'}
                   </button>
-
-                  {getResolvedCover(posterEditorItem) && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      disabled={savingPoster}
-                      onClick={() => persistAdminCover(posterEditorItem, '')}
-                    >
-                      Quitar portada
-                    </button>
-                  )}
                 </div>
               </form>
             </div>

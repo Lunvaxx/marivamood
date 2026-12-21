@@ -18,6 +18,15 @@ function sendJson(res, status, payload) {
   return res.status(status).json(payload);
 }
 
+function getErrorMessage(err, fallback = 'UNKNOWN_ERROR') {
+  if (!err) return fallback;
+  if (typeof err === 'string') return err;
+  if (typeof err.message === 'string' && err.message) {
+    return err.code ? `${err.code}: ${err.message}` : err.message;
+  }
+  return fallback;
+}
+
 function cleanText(value, maxLen = 2000) {
   if (typeof value !== 'string') return null;
   const trimmed = value.replace(/\s+/g, ' ').trim();
@@ -44,6 +53,19 @@ function normalizePositiveInt(value) {
   const num = Number(value);
   if (!Number.isFinite(num) || num <= 0) return null;
   return Math.round(num);
+}
+
+function sanitizeWatchLinks(rawLinks) {
+  if (!Array.isArray(rawLinks)) return [];
+  return rawLinks
+    .map((entry) => {
+      const platform = cleanText(entry?.platform, 60);
+      const url = cleanText(entry?.url, 1200);
+      if (!platform || !url || !isSafeHttpUrl(url)) return null;
+      return { platform, url };
+    })
+    .filter(Boolean)
+    .slice(0, 12);
 }
 
 function withTimeout(promise, ms, fallback = null) {
@@ -160,13 +182,6 @@ async function resolveWikipediaTitleToQid(title) {
   return typeof qid === 'string' && /^Q\d+$/.test(qid) ? qid : null;
 }
 
-/**
- * Inserta en global_catalog de forma resiliente:
- * 1) Comprueba si ya existe por (source, external_id)
- * 2) Intenta insertar el payload completo con adminDb
- * 3) Si falla por columnas/constraints opcionales o RLS, reintenta con payload mínimo y userSupabase
- * 4) Si sigue fallando, lanza el error real en lugar de devolver null silenciosamente
- */
 async function insertIntoGlobalCatalog(adminDb, userDb, payload) {
   const { data: byExt } = await adminDb
     .from('global_catalog')
@@ -189,14 +204,6 @@ async function insertIntoGlobalCatalog(adminDb, userDb, payload) {
     return firstTry.data;
   }
 
-  console.error('[resolve] Primer insert en global_catalog falló:', {
-    code: firstTry.error?.code,
-    message: firstTry.error?.message,
-    details: firstTry.error?.details,
-    hint: firstTry.error?.hint,
-  });
-
-  // Fallback 1: payload mínimo con source='wikidata' por si hubiera CHECK constraints o columnas distintas
   const minimalPayload = {
     source: 'wikidata',
     external_id: `${payload.source}_${payload.external_id}`.slice(0, 150),
@@ -214,10 +221,15 @@ async function insertIntoGlobalCatalog(adminDb, userDb, payload) {
     .single();
 
   if (!secondTry.error && secondTry.data) {
-    return secondTry.data;
+    if (payload.metadata) {
+      await adminDb
+        .from('global_catalog')
+        .update({ metadata: payload.metadata })
+        .eq('id', secondTry.data.id);
+    }
+    return { ...secondTry.data, metadata: payload.metadata || secondTry.data.metadata };
   }
 
-  // Fallback 2: si SUPABASE_SERVICE_ROLE_KEY es clave pública y RLS bloquea adminDb, intentar con userDb
   if (userDb) {
     const userTry = await userDb
       .from('global_catalog')
@@ -231,9 +243,7 @@ async function insertIntoGlobalCatalog(adminDb, userDb, payload) {
   }
 
   const errObj = secondTry.error || firstTry.error;
-  throw new Error(
-    `DB_${errObj?.code || 'INSERT_ERROR'}: ${errObj?.message || 'No se pudo insertar en global_catalog'}`
-  );
+  throw new Error(getErrorMessage(errObj, 'No se pudo insertar en global_catalog'));
 }
 
 async function maybeAddToUserRoom(auth, body, catalogItem) {
@@ -309,7 +319,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // 1. Añadir títulos sugeridos por la IA al catálogo global para todos los usuarios
+  // 1. Añadir títulos sugeridos por la IA al catálogo global
   if (body.action === 'ensure_catalog') {
     try {
       const candidates = Array.isArray(body.items) ? body.items.slice(0, 6) : [];
@@ -335,7 +345,6 @@ export default async function handler(req, res) {
           continue;
         }
 
-        // Ejecutar búsqueda de QID y portada en paralelo para no superar el timeout de Vercel
         const [matches, coverUrl] = await Promise.all([
           withTimeout(searchWikidata(title, category).catch(() => []), 3000, []),
           withTimeout(fetchPosterFallback(title, title, category).catch(() => null), 3500, null),
@@ -355,7 +364,6 @@ export default async function handler(req, res) {
           year: normalizeYear(raw?.year),
           synopsis: cleanText(raw?.synopsis, 1500),
           genres: [],
-          cover_type: coverUrl ? 'wikidata_commons' : null,
           cover_url: coverUrl || null,
           created_by: auth.user.id,
         });
@@ -369,14 +377,13 @@ export default async function handler(req, res) {
     } catch (err) {
       return sendJson(res, 500, {
         ok: false,
-        error: 'ENSURE_CATALOG_FAILED',
-        detail: err?.message || 'UNKNOWN_ERROR',
+        error: getErrorMessage(err, 'ENSURE_CATALOG_FAILED'),
       });
     }
   }
 
-  // 2. Editor de portada exclusivo para administrador
-  if (body.action === 'set_cover') {
+  // 2. Editor completo de ficha y portada para administrador (update_item / set_cover)
+  if (body.action === 'update_item' || body.action === 'set_cover') {
     try {
       const { data: prof, error: profErr } = await auth.supabase
         .from('profiles')
@@ -385,7 +392,7 @@ export default async function handler(req, res) {
         .maybeSingle();
 
       if (profErr) {
-        return sendJson(res, 500, { ok: false, error: 'PROFILE_CHECK_FAILED', detail: profErr.message });
+        return sendJson(res, 500, { ok: false, error: getErrorMessage(profErr, 'PROFILE_CHECK_FAILED') });
       }
       if (prof?.role !== 'admin') {
         return sendJson(res, 403, { ok: false, error: 'ADMIN_ONLY' });
@@ -396,6 +403,8 @@ export default async function handler(req, res) {
       const catalogId = cleanText(body.catalog_id, 80);
       const title = cleanText(body.title, 200);
       const category = body.category === 'series' ? 'series' : 'movie';
+      const hasWatchLinks = Array.isArray(body.watch_links);
+      const watchLinks = hasWatchLinks ? sanitizeWatchLinks(body.watch_links) : null;
 
       if (!catalogId && !title) {
         return sendJson(res, 400, { ok: false, error: 'TITLE_OR_ID_REQUIRED' });
@@ -411,52 +420,144 @@ export default async function handler(req, res) {
         existing = data || null;
       }
 
-      if (!existing && title) {
+      if (!existing && body.external_id) {
         const { data } = await adminDb
           .from('global_catalog')
           .select('*')
-          .ilike('title', title)
-          .eq('category', category)
+          .eq('external_id', cleanText(body.external_id, 150))
+          .limit(1);
+        existing = Array.isArray(data) ? data[0] : null;
+      }
+
+      const lookupTitle = cleanText(body.match_title, 200) || title;
+      if (!existing && lookupTitle) {
+        const cleanLookup = lookupTitle.replace(/[(),%*"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
+        const { data } = await adminDb
+          .from('global_catalog')
+          .select('*')
+          .ilike('title', cleanLookup)
           .limit(1);
         existing = Array.isArray(data) ? data[0] : null;
       }
 
       if (existing) {
-        const { data: updated, error: updErr } = await adminDb
+        const prevMeta =
+          existing.metadata && typeof existing.metadata === 'object' ? existing.metadata : {};
+        const nextMeta = hasWatchLinks
+          ? { ...prevMeta, watch_links: watchLinks }
+          : prevMeta;
+
+        const fullPatch = {
+          cover_url: coverUrl,
+          metadata: nextMeta,
+        };
+
+        if (body.action === 'update_item') {
+          if (title) fullPatch.title = title;
+          if (body.original_title !== undefined) {
+            fullPatch.original_title = cleanText(body.original_title, 200);
+          }
+          if (body.category === 'movie' || body.category === 'series') {
+            fullPatch.category = body.category;
+          }
+          if (body.year !== undefined) {
+            fullPatch.year = normalizeYear(body.year);
+          }
+          if (body.duration_minutes !== undefined) {
+            fullPatch.duration_minutes = normalizePositiveInt(body.duration_minutes);
+          }
+          if (body.seasons !== undefined) {
+            fullPatch.seasons = normalizePositiveInt(body.seasons);
+          }
+          if (body.synopsis !== undefined) {
+            fullPatch.synopsis = cleanText(body.synopsis, 2500);
+          }
+          if (Array.isArray(body.genres)) {
+            fullPatch.genres = body.genres
+              .map((g) => cleanText(String(g), 50))
+              .filter(Boolean)
+              .slice(0, 10);
+          }
+        }
+
+        const firstUpdate = await adminDb
           .from('global_catalog')
-          .update({
-            cover_url: coverUrl,
-            cover_type: coverUrl ? 'custom_admin' : null,
-          })
+          .update(fullPatch)
           .eq('id', existing.id)
           .select('*')
           .single();
-        if (updErr) throw updErr;
-        return sendJson(res, 200, { ok: true, item: updated || existing });
+
+        if (!firstUpdate.error && firstUpdate.data) {
+          return sendJson(res, 200, { ok: true, item: firstUpdate.data });
+        }
+
+        // Reintento seguro sin columnas opcionales como seasons o metadata
+        const safePatch = {
+          cover_url: coverUrl,
+          ...(fullPatch.title ? { title: fullPatch.title } : {}),
+          ...(fullPatch.category ? { category: fullPatch.category } : {}),
+          ...(fullPatch.year !== undefined ? { year: fullPatch.year } : {}),
+          ...(fullPatch.duration_minutes !== undefined
+            ? { duration_minutes: fullPatch.duration_minutes }
+            : {}),
+          ...(fullPatch.synopsis !== undefined ? { synopsis: fullPatch.synopsis } : {}),
+          ...(fullPatch.genres ? { genres: fullPatch.genres } : {}),
+        };
+
+        const fallbackUpdate = await adminDb
+          .from('global_catalog')
+          .update(safePatch)
+          .eq('id', existing.id)
+          .select('*')
+          .single();
+
+        if (fallbackUpdate.error) {
+          throw fallbackUpdate.error;
+        }
+
+        if (hasWatchLinks) {
+          await adminDb
+            .from('global_catalog')
+            .update({ metadata: nextMeta })
+            .eq('id', existing.id);
+        }
+
+        return sendJson(res, 200, {
+          ok: true,
+          item: { ...fallbackUpdate.data, metadata: nextMeta },
+        });
       }
 
+      // Si el título aún no existía en global_catalog (ej. catálogo inicial), lo creamos
+      const cleanGenres = Array.isArray(body.genres)
+        ? body.genres.map((g) => cleanText(String(g), 50)).filter(Boolean).slice(0, 10)
+        : [];
+      const nextMeta = hasWatchLinks ? { watch_links: watchLinks } : {};
+
       const inserted = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, {
-        source: cleanText(body.source, 40) || 'wikidata',
-        external_id: cleanText(body.external_id, 120) || `custom_${Date.now()}`,
+        source: 'wikidata',
+        external_id: cleanText(body.external_id, 120) || `manual_${Date.now()}`,
         category,
         title,
-        original_title: cleanText(body.original_title, 200),
+        original_title: cleanText(body.original_title, 200) || title,
         year: normalizeYear(body.year),
         duration_minutes: normalizePositiveInt(body.duration_minutes),
         seasons: normalizePositiveInt(body.seasons),
-        synopsis: cleanText(body.synopsis, 2000),
-        genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
-        cover_type: coverUrl ? 'custom_admin' : null,
+        synopsis: cleanText(body.synopsis, 2500),
+        genres: cleanGenres,
         cover_url: coverUrl,
+        metadata: nextMeta,
         created_by: auth.user.id,
       });
 
-      return sendJson(res, 200, { ok: true, item: inserted });
+      return sendJson(res, 200, {
+        ok: true,
+        item: { ...inserted, metadata: inserted.metadata || nextMeta },
+      });
     } catch (err) {
       return sendJson(res, 500, {
         ok: false,
-        error: 'SET_COVER_FAILED',
-        detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
+        error: getErrorMessage(err, 'UPDATE_ITEM_FAILED'),
       });
     }
   }
@@ -488,7 +589,6 @@ export default async function handler(req, res) {
         duration_minutes: normalizePositiveInt(body.duration_minutes),
         synopsis: cleanText(body.synopsis, 2000),
         genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
-        cover_type: coverUrl ? 'wikidata_commons' : null,
         cover_url: coverUrl || null,
         wiki_url: isSafeHttpUrl(body.wiki_url) ? body.wiki_url : null,
         created_by: auth.user.id,
@@ -579,7 +679,6 @@ export default async function handler(req, res) {
       synopsis,
       genres,
       tags: instanceIds.some((id) => MOVIE_QIDS.has(id)) ? ['cine'] : [],
-      cover_type: coverUrl ? 'wikidata_commons' : null,
       cover_url: coverUrl,
       wiki_url: wikiSummary?.wiki_url || `https://www.wikidata.org/wiki/${externalId}`,
       metadata: {
@@ -624,8 +723,7 @@ export default async function handler(req, res) {
   } catch (err) {
     return sendJson(res, 500, {
       ok: false,
-      error: 'RESOLVE_FAILED',
-      detail: err instanceof Error ? err.message : 'UNKNOWN_ERROR',
+      error: getErrorMessage(err, 'RESOLVE_FAILED'),
     });
   }
 }
