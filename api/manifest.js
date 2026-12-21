@@ -1,16 +1,21 @@
-const PALETTES = {
-  mint: { name: 'Menta', bg: '#13201E', theme: '#13201E' },
-  peach: { name: 'Melocotón', bg: '#211715', theme: '#211715' },
-  lavender: { name: 'Lavanda', bg: '#191624', theme: '#191624' },
-  sky: { name: 'Cielo', bg: '#131B24', theme: '#131B24' },
-  berry: { name: 'Frambuesa', bg: '#21141B', theme: '#21141B' },
-  aqua: { name: 'Turquesa', bg: '#111F22', theme: '#111F22' },
-  sage: { name: 'Matcha', bg: '#172017', theme: '#172017' },
-  honey: { name: 'Miel', bg: '#211C12', theme: '#211C12' },
-  coral: { name: 'Coral', bg: '#221515', theme: '#221515' },
-  cherry: { name: 'Cereza', bg: '#211216', theme: '#211216' },
-  indigo: { name: 'Índigo', bg: '#131624', theme: '#131624' },
-  pearl: { name: 'Perla', bg: '#181B20', theme: '#181B20' },
+const BG_COLORS = {
+  forest: '#163026',
+  cosmic: '#271745',
+  midnight: '#132442',
+  sunset: '#451a2b',
+  aurora: '#13383a',
+  obsidian: '#18181e',
+  cream: '#f7efe3',
+};
+
+const BG_BOTTOMS = {
+  forest: '#091410',
+  cosmic: '#0f081f',
+  midnight: '#081021',
+  sunset: '#1c0b14',
+  aurora: '#1c1638',
+  obsidian: '#09090d',
+  cream: '#e4d5be',
 };
 
 export default function handler(req, res) {
@@ -18,11 +23,23 @@ export default function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
   }
 
-  const requested = String(req.query.color || 'mint').toLowerCase().trim();
-  const safeColor = Object.prototype.hasOwnProperty.call(PALETTES, requested)
-    ? requested
-    : 'mint';
-  const palette = PALETTES[safeColor];
+  const color = String(req.query.color || 'mint').toLowerCase().trim();
+  const style = String(req.query.style || 'glossy').toLowerCase().trim();
+  const bg = Object.prototype.hasOwnProperty.call(BG_COLORS, req.query.bg)
+    ? String(req.query.bg).toLowerCase().trim()
+    : 'forest';
+  const effect = String(req.query.effect || 'stars').toLowerCase().trim();
+  const acc = String(req.query.acc || 'sprout').toLowerCase().trim();
+  const exp = String(req.query.exp || 'happy').toLowerCase().trim();
+
+  const iconParams = new URLSearchParams({
+    color,
+    style,
+    bg,
+    effect,
+    acc,
+    exp,
+  }).toString();
 
   const manifest = {
     name: 'Mariva Mood',
@@ -32,23 +49,23 @@ export default function handler(req, res) {
     scope: '/',
     display: 'standalone',
     orientation: 'portrait',
-    background_color: palette.bg,
-    theme_color: palette.theme,
+    background_color: BG_BOTTOMS[bg],
+    theme_color: BG_COLORS[bg],
     icons: [
       {
-        src: `/icons/icon-${safeColor}-192.png`,
+        src: `/api/icon?size=192&${iconParams}`,
         sizes: '192x192',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: `/icons/icon-${safeColor}-512.png`,
+        src: `/api/icon?size=512&${iconParams}`,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'any',
       },
       {
-        src: `/icons/icon-${safeColor}-512.png`,
+        src: `/api/icon?size=512&${iconParams}`,
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',

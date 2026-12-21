@@ -220,7 +220,35 @@ export default async function handler(req, res) {
 
   const body = req.body || {};
 
-  // 1. Asegurar títulos sugeridos por la IA en el catálogo global (si ya está, no hace nada)
+  // 0. Comprobar qué títulos sugeridos por la IA ya están en el catálogo global
+  if (body.action === 'check_catalog') {
+    try {
+      const candidates = Array.isArray(body.items) ? body.items.slice(0, 8) : [];
+      const existing = [];
+
+      for (const raw of candidates) {
+        const title = cleanText(raw?.title, 200);
+        const category =
+          raw?.category === 'series' ? 'series' : raw?.category === 'movie' ? 'movie' : null;
+        if (!title || !category) continue;
+
+        const cleanTitle = title.replace(/[(),%*"'\\]/g, ' ').replace(/\s+/g, ' ').trim();
+        const rows = await supabaseServiceRest(
+          `global_catalog?or=(title.ilike.${encodeURIComponent(cleanTitle)},original_title.ilike.${encodeURIComponent(cleanTitle)})&category=eq.${category}&select=id,title,category&limit=1`
+        );
+
+        if (Array.isArray(rows) && rows.length > 0) {
+          existing.push({ title, category });
+        }
+      }
+
+      return sendJson(res, 200, { existing });
+    } catch {
+      return sendJson(res, 200, { existing: [] });
+    }
+  }
+
+  // 1. Añadir títulos sugeridos por la IA al catálogo global para todos los usuarios
   if (body.action === 'ensure_catalog') {
     try {
       const candidates = Array.isArray(body.items) ? body.items.slice(0, 6) : [];

@@ -30,6 +30,10 @@ function getCategoryLabel(cat) {
   return 'Plan';
 }
 
+function titleKey(category, title) {
+  return `${category}:${String(title || '').trim().toLowerCase()}`;
+}
+
 function detectAiTask(question, hasPendingItems) {
   const q = question.toLowerCase();
 
@@ -67,7 +71,7 @@ function formatApiError(code, retryAfter) {
     case 'NOT_AUTHENTICATED':
       return 'Tu sesión ha caducado. Recarga la página para volver a conectar con el Slime.';
     case 'NOT_ROOM_MEMBER':
-      return 'Selecciona primero una sala en la Cabaña para que pueda ayudarte.';
+      return 'Selecciona primero una sala en Salas y Listas para que pueda ayudarte.';
     case 'RATE_LIMITED':
       return retryAfter
         ? `Voy un poco rápido, dame ${retryAfter} segundos y vuelve a preguntarme.`
@@ -97,6 +101,8 @@ export default function AiSlimeDock({
   const [loading, setLoading] = useState(false);
   const [addedTitles, setAddedTitles] = useState({});
   const [addingTitle, setAddingTitle] = useState('');
+  const [catalogTitles, setCatalogTitles] = useState({});
+  const [savingCatalogKey, setSavingCatalogKey] = useState('');
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
@@ -133,9 +139,9 @@ export default function AiSlimeDock({
     return data;
   }
 
-  async function ensureSuggestionsInGlobalCatalog(suggestions) {
+  async function checkExistingCatalogItems(suggestions) {
     const screenItems = suggestions.filter(
-      (s) => s && (s.category === 'movie' || s.category === 'series') && !s.inRoomAlready
+      (s) => s && (s.category === 'movie' || s.category === 'series')
     );
     if (screenItems.length === 0) return;
 
@@ -143,20 +149,63 @@ export default function AiSlimeDock({
       const res = await apiFetch('/api/resolve', {
         method: 'POST',
         body: {
-          action: 'ensure_catalog',
+          action: 'check_catalog',
           items: screenItems.map((s) => ({
             title: s.title,
             category: s.category,
-            year: s.year || null,
-            synopsis: s.synopsis || null,
           })),
         },
       });
-      if (Array.isArray(res?.added) && res.added.length > 0 && onCatalogUpdated) {
-        onCatalogUpdated(res.added);
+      if (Array.isArray(res?.existing) && res.existing.length > 0) {
+        setCatalogTitles((prev) => {
+          const next = { ...prev };
+          res.existing.forEach((item) => {
+            next[titleKey(item.category, item.title)] = true;
+          });
+          return next;
+        });
       }
     } catch {
-      // Silencioso para no interrumpir el chat
+      // Silencioso
+    }
+  }
+
+  async function handleAddToGlobalCatalog(suggestion) {
+    if (
+      !suggestion ||
+      (suggestion.category !== 'movie' && suggestion.category !== 'series')
+    ) {
+      return;
+    }
+    const key = titleKey(suggestion.category, suggestion.title);
+    if (savingCatalogKey || catalogTitles[key]) return;
+
+    setSavingCatalogKey(key);
+    try {
+      const res = await apiFetch('/api/resolve', {
+        method: 'POST',
+        body: {
+          action: 'ensure_catalog',
+          items: [
+            {
+              title: suggestion.title,
+              category: suggestion.category,
+              year: suggestion.year || null,
+              synopsis: suggestion.synopsis || null,
+            },
+          ],
+        },
+      });
+
+      setCatalogTitles((prev) => ({ ...prev, [key]: true }));
+      if (onCatalogUpdated) {
+        onCatalogUpdated(res?.added || []);
+      }
+      if (onMoodChange) onMoodChange('excited');
+    } catch {
+      // Ignorar si hubo un corte puntual
+    } finally {
+      setSavingCatalogKey('');
     }
   }
 
@@ -180,7 +229,7 @@ export default function AiSlimeDock({
         {
           id: `noroom_${Date.now()}`,
           role: 'assistant',
-          text: 'Primero crea o selecciona una sala en la Cabaña para que pueda revisar vuestra lista y sugeriros ideas.',
+          text: 'Primero crea o selecciona una sala en «Salas y Listas» para que pueda revisar vuestra lista y sugeriros ideas.',
           suggestions: [],
         },
       ]);
@@ -301,8 +350,7 @@ export default function AiSlimeDock({
         },
       ]);
 
-      // Si no estaban en el catálogo global, los añade automáticamente para todos
-      ensureSuggestionsInGlobalCatalog(suggestions);
+      checkExistingCatalogItems(suggestions);
 
       if (onMoodChange) onMoodChange('excited');
     } catch (err) {
@@ -417,13 +465,19 @@ export default function AiSlimeDock({
                 {msg.suggestions && msg.suggestions.length > 0 && (
                   <div className="ai-dock-suggestions">
                     {msg.suggestions.map((sug, idx) => {
-                      const alreadyAdded = Boolean(
+                      const alreadyInRoom = Boolean(
                         sug.inRoomAlready ||
                           addedTitles[sug.title] ||
                           roomItems.some(
                             (ri) => ri.title?.toLowerCase() === sug.title.toLowerCase()
                           )
                       );
+                      const isScreen =
+                        sug.category === 'movie' || sug.category === 'series';
+                      const catKey = titleKey(sug.category, sug.title);
+                      const inGlobalCatalog = Boolean(catalogTitles[catKey]);
+                      const isSavingCat = savingCatalogKey === catKey;
+
                       return (
                         <div key={`${sug.title}_${idx}`} className="ai-dock-suggestion-card">
                           <div className="ai-dock-suggestion-info">
@@ -438,20 +492,46 @@ export default function AiSlimeDock({
                             )}
                           </div>
 
-                          {activeRoom && (
-                            <button
-                              type="button"
-                              className={alreadyAdded ? 'btn-secondary' : 'btn-primary'}
-                              disabled={alreadyAdded || addingTitle === sug.title}
-                              onClick={() => handleAddSuggestion(sug)}
-                            >
-                              {alreadyAdded
-                                ? 'En lista'
-                                : addingTitle === sug.title
-                                  ? 'Añadiendo…'
-                                  : '+ Añadir'}
-                            </button>
-                          )}
+                          <div
+                            style={{
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '6px',
+                              flexShrink: 0,
+                            }}
+                          >
+                            {isScreen && (
+                              <button
+                                type="button"
+                                className={inGlobalCatalog ? 'btn-secondary' : 'btn-primary'}
+                                disabled={inGlobalCatalog || isSavingCat}
+                                onClick={() => handleAddToGlobalCatalog(sug)}
+                                title="Guardar en el catálogo público para todos los usuarios"
+                              >
+                                {inGlobalCatalog
+                                  ? 'En catálogo'
+                                  : isSavingCat
+                                    ? 'Guardando…'
+                                    : '+ Al catálogo'}
+                              </button>
+                            )}
+
+                            {activeRoom && (
+                              <button
+                                type="button"
+                                className={alreadyInRoom ? 'btn-secondary' : 'mini-btn'}
+                                disabled={alreadyInRoom || addingTitle === sug.title}
+                                onClick={() => handleAddSuggestion(sug)}
+                                title="Añadir a la lista de tu sala activa"
+                              >
+                                {alreadyInRoom
+                                  ? 'En sala'
+                                  : addingTitle === sug.title
+                                    ? 'Añadiendo…'
+                                    : '+ A la sala'}
+                              </button>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

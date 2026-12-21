@@ -4,6 +4,7 @@ import { PALETTES, applyTheme } from './lib/palettes.js';
 import { evaluateAchievements, calculateEarnedCoins } from './lib/achievements.js';
 import { useRoomRealtime } from './hooks/useRoomRealtime.js';
 import CabinScene from './components/CabinScene.jsx';
+import SlimeCursor from './components/SlimeCursor.jsx';
 import RoamingSlime from './components/RoamingSlime.jsx';
 import AiSlimeDock from './components/AiSlimeDock.jsx';
 import QuickDeciderModal from './components/QuickDeciderModal.jsx';
@@ -118,12 +119,12 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
   const [isRecovery, setIsRecovery] = useState(false);
-  const [profile, setProfile] = useState(null);
 
+  const [profile, setProfile] = useState(null);
   const [rooms, setRooms] = useState([]);
-  const [activeRoomId, setActiveRoomId] = useState('');
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [roomsError, setRoomsError] = useState('');
+  const [activeRoomId, setActiveRoomId] = useState('');
 
   const [roomItems, setRoomItems] = useState([]);
   const [roomReviews, setRoomReviews] = useState([]);
@@ -131,15 +132,18 @@ export default function App() {
   const [itemsError, setItemsError] = useState('');
 
   const [activeView, setActiveView] = useState('catalog');
-  const [mood, setMood] = useState('happy');
-  const [paletteId, setPaletteId] = useState(
-    () => localStorage.getItem('marivamood_palette') || PALETTES[0]?.id || 'matcha'
-  );
-  const [themeMode, setThemeMode] = useState(
-    () => localStorage.getItem('marivamood_theme_mode') || 'night'
-  );
+  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0);
+  const [deciderOpen, setDeciderOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
 
+  const [paletteId, setPaletteId] = useState('sage');
+  const [themeMode, setThemeMode] = useState('night');
+  const [mood, setMood] = useState('happy');
   const [equippedAccessory, setEquippedAccessory] = useState('none');
+  const [purchasedAccessories, setPurchasedAccessories] = useState([]);
+  const [spentCoins, setSpentCoins] = useState(0);
+  const [dailyPetDays, setDailyPetDays] = useState([]);
   const [slimeMotion, setSlimeMotion] = useState(true);
   const [slimeCursorEnabled, setSlimeCursorEnabled] = useState(() => {
     try {
@@ -148,16 +152,13 @@ export default function App() {
       return true;
     }
   });
-  const [, setSlimeTaps] = useState(0);
-
-  const [purchasedAccessories, setPurchasedAccessories] = useState([]);
-  const [spentCoins, setSpentCoins] = useState(0);
-  const [dailyPetDays, setDailyPetDays] = useState([]);
-
-  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
-  const [installModalOpen, setInstallModalOpen] = useState(false);
-  const [deciderOpen, setDeciderOpen] = useState(false);
-  const [catalogRefreshNonce, setCatalogRefreshNonce] = useState(0);
+  const [slimeTaps, setSlimeTaps] = useState(() => {
+    try {
+      return Number(localStorage.getItem(TAPS_STORAGE_KEY)) || 0;
+    } catch {
+      return 0;
+    }
+  });
   const [signingOut, setSigningOut] = useState(false);
   const [manifestState, setManifestState] = useState({
     status: 'idle',
@@ -173,53 +174,31 @@ export default function App() {
   );
 
   const activeRoom = useMemo(
-    () => rooms.find((room) => room.id === activeRoomId) || null,
+    () => rooms.find((r) => r.id === activeRoomId) || rooms[0] || null,
     [rooms, activeRoomId]
   );
 
   useEffect(() => {
-    applyCustomAppIcon();
-  }, []);
-
-  useEffect(() => {
     applyTheme(paletteId, themeMode);
-    try {
-      localStorage.setItem('marivamood_palette', paletteId);
-      localStorage.setItem('marivamood_theme_mode', themeMode);
-    } catch {
-      // Ignorar
-    }
+    applyCustomAppIcon();
   }, [paletteId, themeMode]);
 
   useEffect(() => {
-    function handleBeforeInstall(e) {
-      e.preventDefault();
-      setDeferredInstallPrompt(e);
-    }
-
-    function handleAppInstalled() {
-      setDeferredInstallPrompt(null);
-    }
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleAppInstalled);
-    return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-    };
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setSlimeMotion(!media.matches);
+    const onChange = (event) => setSlimeMotion(!event.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
   }, []);
 
   useEffect(() => {
-    if (activeRoom) {
-      const nextAcc =
-        activeRoom.slime_accessory || getStoredAccessory(activeRoom.id) || 'none';
-      setEquippedAccessory(nextAcc);
-      setSlimeMotion(activeRoom.slime_motion !== false);
-    } else {
-      setEquippedAccessory(getStoredAccessory('default'));
-      setSlimeMotion(true);
-    }
-  }, [activeRoom]);
+    const onBeforeInstallPrompt = (event) => {
+      event.preventDefault();
+      setDeferredInstallPrompt(event);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -227,104 +206,88 @@ export default function App() {
       return undefined;
     }
 
-    let active = true;
+    let mounted = true;
 
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (!active) return;
-        setSession(data?.session || null);
-      })
-      .finally(() => {
-        if (active) setAuthReady(true);
-      });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      if (!active) return;
-      setSession(nextSession || null);
+    supabase.auth.getSession().then(({ data }) => {
+      if (!mounted) return;
+      setSession(data?.session || null);
       setAuthReady(true);
+    });
 
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!mounted) return;
       if (event === 'PASSWORD_RECOVERY') {
         setIsRecovery(true);
-        setMood('calm');
-      } else if (event === 'SIGNED_IN') {
-        setMood('excited');
       } else if (event === 'SIGNED_OUT') {
         setIsRecovery(false);
         setProfile(null);
         setRooms([]);
-        setActiveRoomId('');
         setRoomItems([]);
         setRoomReviews([]);
-        setRoomsError('');
-        setItemsError('');
-        setActiveView('catalog');
-        setMood('happy');
+        setActiveRoomId('');
       }
+      setSession(nextSession);
+      setAuthReady(true);
     });
 
     return () => {
-      active = false;
-      subscription.unsubscribe();
+      mounted = false;
+      listener?.subscription?.unsubscribe();
     };
   }, []);
 
-  const loadProfile = useCallback(async () => {
-    if (!supabase || !userId) return;
-    const { data } = await supabase
+  const loadProfile = useCallback(async (uid) => {
+    if (!supabase || !uid) return;
+
+    const localOwned = getStoredOwnedAccessories(uid);
+    const localSpent = getStoredSpentCoins(uid);
+    const localPetDays = getStoredDailyPetDays(uid);
+    setPurchasedAccessories(localOwned);
+    setSpentCoins(localSpent);
+    setDailyPetDays(localPetDays);
+
+    const { data, error } = await supabase
       .from('profiles')
-      .select(
-        'id, username, display_name, avatar_url, role, is_pro, owned_accessories, slime_coins_spent, slime_pet_days'
-      )
-      .eq('id', userId)
+      .select('*')
+      .eq('id', uid)
       .maybeSingle();
 
-    if (data) {
+    if (!error && data) {
       setProfile(data);
-      const mergedOwned = [
-        ...new Set([
-          ...(Array.isArray(data.owned_accessories) ? data.owned_accessories : []),
-          ...getStoredOwnedAccessories(userId),
-        ]),
-      ];
-      const mergedSpent = Math.max(
-        Number(data.slime_coins_spent) || 0,
-        getStoredSpentCoins(userId)
-      );
-      const mergedPetDays = [
-        ...new Set([
-          ...(Array.isArray(data.slime_pet_days) ? data.slime_pet_days : []),
-          ...getStoredDailyPetDays(userId),
-        ]),
-      ];
-      setPurchasedAccessories(mergedOwned);
-      setSpentCoins(mergedSpent);
-      setDailyPetDays(mergedPetDays);
-    } else {
-      setPurchasedAccessories(getStoredOwnedAccessories(userId));
-      setSpentCoins(getStoredSpentCoins(userId));
-      setDailyPetDays(getStoredDailyPetDays(userId));
+      if (Array.isArray(data.owned_accessories)) {
+        const mergedOwned = [...new Set([...localOwned, ...data.owned_accessories])];
+        setPurchasedAccessories(mergedOwned);
+        setStoredOwnedAccessories(uid, mergedOwned);
+      }
+      if (typeof data.slime_coins_spent === 'number') {
+        const mergedSpent = Math.max(localSpent, data.slime_coins_spent);
+        setSpentCoins(mergedSpent);
+        setStoredSpentCoins(uid, mergedSpent);
+      }
+      if (Array.isArray(data.slime_pet_days)) {
+        const mergedDays = [...new Set([...localPetDays, ...data.slime_pet_days])];
+        setDailyPetDays(mergedDays);
+        setStoredDailyPetDays(uid, mergedDays);
+      }
     }
-  }, [userId]);
+  }, []);
 
   const loadRooms = useCallback(
     async (preferredRoomId = '') => {
       if (!supabase || !userId) return;
-
       setRoomsLoading(true);
       setRoomsError('');
-
       try {
         const { data: memberships, error: memErr } = await supabase
           .from('room_members')
-          .select('room_id, member_role')
-          .eq('user_id', userId);
+          .select('room_id, role, joined_at')
+          .eq('user_id', userId)
+          .order('joined_at', { ascending: true });
 
         if (memErr) throw memErr;
 
-        if (!memberships || memberships.length === 0) {
+        const ids = (memberships || []).map((m) => m.room_id).filter(Boolean);
+        if (ids.length === 0) {
           setRooms([]);
           setActiveRoomId('');
           setRoomItems([]);
@@ -332,38 +295,33 @@ export default function App() {
           return;
         }
 
-        const roleByRoom = new Map(memberships.map((m) => [m.room_id, m.member_role]));
-        const roomIds = memberships.map((m) => m.room_id);
-
-        const { data: roomRows, error: roomErr } = await supabase
+        const { data: roomsData, error: roomsErr } = await supabase
           .from('rooms')
-          .select(
-            'id, name, invite_code, is_pro, max_members, owner_id, theme_mode, palette_id, slime_color, slime_accessory, slime_motion, created_at'
-          )
-          .in('id', roomIds)
+          .select('*')
+          .in('id', ids)
           .order('created_at', { ascending: true });
 
-        if (roomErr) throw roomErr;
+        if (roomsErr) throw roomsErr;
 
-        const merged = (roomRows || []).map((room) => ({
-          ...room,
-          member_role: roleByRoom.get(room.id) || 'member',
+        const roleByRoom = Object.fromEntries(
+          (memberships || []).map((m) => [m.room_id, m.role])
+        );
+        const enriched = (roomsData || []).map((r) => ({
+          ...r,
+          member_role: roleByRoom[r.id] || 'member',
         }));
 
-        setRooms(merged);
+        setRooms(enriched);
 
-        const storedId = localStorage.getItem(activeRoomStorageKey(userId)) || '';
-        const targetId =
-          [preferredRoomId, storedId].find(
-            (candidate) => candidate && merged.some((room) => room.id === candidate)
-          ) ||
-          merged[0]?.id ||
-          '';
-
-        setActiveRoomId(targetId);
-        if (targetId) localStorage.setItem(activeRoomStorageKey(userId), targetId);
-      } catch (error) {
-        setRoomsError(error?.message || 'No se pudieron cargar tus salas.');
+        const savedId =
+          preferredRoomId || localStorage.getItem(activeRoomStorageKey(userId)) || '';
+        const chosen = enriched.find((r) => r.id === savedId) || enriched[0];
+        if (chosen) {
+          setActiveRoomId(chosen.id);
+          localStorage.setItem(activeRoomStorageKey(userId), chosen.id);
+        }
+      } catch (err) {
+        setRoomsError(err?.message || 'No se pudieron cargar tus salas.');
       } finally {
         setRoomsLoading(false);
       }
@@ -371,115 +329,80 @@ export default function App() {
     [userId]
   );
 
-  const loadRoomItems = useCallback(async (roomId) => {
+  const loadRoomItems = useCallback(async (roomId, { silent = false } = {}) => {
     if (!supabase || !roomId) {
       setRoomItems([]);
       setRoomReviews([]);
       return;
     }
 
-    setItemsLoading(true);
-    setItemsError('');
+    if (!silent) {
+      setItemsLoading(true);
+      setItemsError('');
+    }
 
     try {
       const [itemsRes, reviewsRes] = await Promise.all([
         supabase
           .from('room_items')
-          .select(
-            'id, room_id, catalog_id, category, title, year, duration_minutes, synopsis, custom_tags, primary_link, status, created_at, added_by'
-          )
+          .select('*')
           .eq('room_id', roomId)
-          .eq('is_deleted', false)
-          .order('created_at', { ascending: false })
-          .limit(150),
+          .order('created_at', { ascending: false }),
         supabase
-          .from('reviews')
-          .select('id, room_id, room_item_id, user_id, rating, comment, created_at, updated_at')
+          .from('item_reviews')
+          .select('*')
           .eq('room_id', roomId)
           .order('updated_at', { ascending: false }),
       ]);
 
       if (itemsRes.error) throw itemsRes.error;
       setRoomItems(itemsRes.data || []);
-      setRoomReviews(reviewsRes.data || []);
-    } catch (error) {
-      setItemsError(error?.message || 'No se pudieron cargar las fichas de la sala.');
-    } finally {
-      setItemsLoading(false);
-    }
-  }, []);
 
-  useEffect(() => {
-    if (!userId || isRecovery) return;
-    loadProfile();
-    loadRooms();
-  }, [userId, isRecovery, loadProfile, loadRooms]);
-
-  useEffect(() => {
-    if (!userId || !activeRoomId || isRecovery) {
-      setRoomItems([]);
-      setRoomReviews([]);
-      return;
-    }
-    loadRoomItems(activeRoomId);
-  }, [userId, activeRoomId, isRecovery, loadRoomItems]);
-
-  const handleRealtimeItemUpsert = useCallback(
-    (item) => {
-      if (!item || item.room_id !== activeRoomId) return;
-      setRoomItems((prev) => {
-        const exists = prev.some((entry) => entry.id === item.id);
-        if (exists) {
-          return prev.map((entry) => (entry.id === item.id ? { ...entry, ...item } : entry));
-        }
-        return [item, ...prev];
-      });
-    },
-    [activeRoomId]
-  );
-
-  const handleRealtimeItemRemove = useCallback((itemId) => {
-    if (!itemId) return;
-    setRoomItems((prev) => prev.filter((entry) => entry.id !== itemId));
-  }, []);
-
-  const handleRealtimeReviewChange = useCallback(
-    (payload) => {
-      if (payload.eventType === 'DELETE') {
-        const deletedId = payload.old?.id;
-        if (deletedId) {
-          setRoomReviews((prev) => prev.filter((entry) => entry.id !== deletedId));
-        }
-        return;
+      if (!reviewsRes.error) {
+        setRoomReviews(reviewsRes.data || []);
       }
-
-      const saved = payload.new;
-      if (!saved || saved.room_id !== activeRoomId) return;
-      setRoomReviews((prev) => {
-        const exists = prev.some((entry) => entry.id === saved.id);
-        if (exists) {
-          return prev.map((entry) => (entry.id === saved.id ? { ...entry, ...saved } : entry));
-        }
-        return [saved, ...prev];
-      });
-    },
-    [activeRoomId]
-  );
-
-  const handleRealtimeRoomUpdate = useCallback((updatedRoom) => {
-    if (!updatedRoom?.id) return;
-    setRooms((prev) =>
-      prev.map((room) => (room.id === updatedRoom.id ? { ...room, ...updatedRoom } : room))
-    );
+    } catch (err) {
+      if (!silent) {
+        setItemsError(err?.message || 'No se pudieron cargar los elementos de la sala.');
+      }
+    } finally {
+      if (!silent) setItemsLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+    loadProfile(userId);
+    loadRooms();
+  }, [userId, loadProfile, loadRooms]);
+
+  useEffect(() => {
+    if (!activeRoom) return;
+    if (activeRoom.theme_palette) {
+      setPaletteId(activeRoom.theme_palette);
+    }
+    if (activeRoom.theme_mode === 'day' || activeRoom.theme_mode === 'night') {
+      setThemeMode(activeRoom.theme_mode);
+    }
+    const nextAcc = activeRoom.slime_accessory || getStoredAccessory(activeRoom.id);
+    setEquippedAccessory(nextAcc);
+  }, [activeRoom]);
+
+  useEffect(() => {
+    if (!activeRoomId) return;
+    loadRoomItems(activeRoomId);
+  }, [activeRoomId, loadRoomItems]);
+
+  const handleRealtimeSync = useCallback(() => {
+    if (activeRoomId) {
+      loadRoomItems(activeRoomId, { silent: true });
+    }
+  }, [activeRoomId, loadRoomItems]);
 
   const { liveNotice, dismissLiveNotice } = useRoomRealtime({
-    roomId: !isRecovery ? activeRoomId : '',
-    userId: !isRecovery ? userId : '',
-    onItemUpsert: handleRealtimeItemUpsert,
-    onItemRemove: handleRealtimeItemRemove,
-    onReviewChange: handleRealtimeReviewChange,
-    onRoomUpdate: handleRealtimeRoomUpdate,
+    roomId: activeRoomId,
+    currentUserId: userId,
+    onSyncRequested: handleRealtimeSync,
   });
 
   function handleSelectRoom(roomId) {
@@ -653,7 +576,10 @@ export default function App() {
   async function handleCheckManifest() {
     setManifestState({ status: 'loading', text: 'Comprobando…' });
     try {
-      const res = await fetch('/manifest.webmanifest');
+      const manifestHref =
+        document.querySelector('link[rel="manifest"]')?.getAttribute('href') ||
+        '/api/manifest';
+      const res = await fetch(manifestHref);
       if (!res.ok) throw new Error(`HTTP_${res.status}`);
       const data = await res.json();
       setManifestState({
@@ -664,7 +590,7 @@ export default function App() {
     } catch {
       setManifestState({
         status: 'local',
-        text: 'No se pudo leer manifest.webmanifest',
+        text: 'No se pudo leer el manifiesto PWA',
       });
     }
   }
@@ -742,6 +668,7 @@ export default function App() {
 
   return (
     <>
+      <SlimeCursor enabled={slimeCursorEnabled} />
       <CabinScene />
 
       {session && !isRecovery && (
@@ -1006,7 +933,7 @@ export default function App() {
             onSlimeTap={handleSlimeTap}
             onNavigate={setActiveView}
           />
-       ) : activeView === 'stats' || activeView === 'achievements' ? (
+        ) : activeView === 'stats' || activeView === 'achievements' ? (
           <StatsView
             mode="stats"
             activeRoom={activeRoom}
