@@ -269,6 +269,21 @@ function writePosterCache(cache) {
   }
 }
 
+async function authedApiFetch(path, options) {
+  try {
+    return await apiFetch(path, options);
+  } catch (err) {
+    if (err?.message === 'INVALID_SESSION' && supabase) {
+      const { data, error } = await supabase.auth.refreshSession();
+      if (!error && data?.session) {
+        return await apiFetch(path, options);
+      }
+      throw new Error('Tu sesión ha caducado. Recarga la página o vuelve a entrar.');
+    }
+    throw err;
+  }
+}
+
 export default function CatalogView({
   activeRoom,
   roomItems = [],
@@ -317,7 +332,7 @@ export default function CatalogView({
   const loadGlobalCatalog = useCallback(async () => {
     setLoadingCatalog(true);
     try {
-      const data = await apiFetch('/api/search?browse=1');
+      const data = await authedApiFetch('/api/search?browse=1');
       if (Array.isArray(data?.items)) {
         setCatalogItems(data.items);
       }
@@ -447,7 +462,7 @@ export default function CatalogView({
           if (item.original_title) params.set('original_title', item.original_title);
           if (item.id) params.set('id', item.id);
 
-          const res = await apiFetch(`/api/search?${params.toString()}`);
+          const res = await authedApiFetch(`/api/search?${params.toString()}`);
           if (!cancelled && res?.cover_url) {
             setPosterMap((prev) => {
               const next = { ...prev, [pKey]: res.cover_url };
@@ -526,7 +541,7 @@ export default function CatalogView({
       .filter((l) => l.platform && l.url);
 
     try {
-      const res = await apiFetch('/api/resolve', {
+      const res = await authedApiFetch('/api/resolve', {
         method: 'POST',
         body: {
           action: 'update_item',
@@ -660,7 +675,7 @@ export default function CatalogView({
           params.set('category', nextType);
         }
 
-        const data = await apiFetch(`/api/search?${params.toString()}`);
+        const data = await authedApiFetch(`/api/search?${params.toString()}`);
         const local = Array.isArray(data?.local) ? data.local : [];
         const remote = Array.isArray(data?.remote) ? data.remote : [];
 
