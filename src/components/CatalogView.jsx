@@ -745,7 +745,7 @@ export default function CatalogView({
           return;
         }
 
-        const res = await apiFetch('/api/items', {
+        const res = await authedApiFetch('/api/items', {
           method: 'POST',
           body: {
             room_id: activeRoom.id,
@@ -767,52 +767,28 @@ export default function CatalogView({
         return;
       }
 
-      let resolvedCatalog = null;
-      let resolvedRoomItem = null;
+      const res = await authedApiFetch('/api/resolve', {
+        method: 'POST',
+        body: {
+          source: item.source || 'wikidata',
+          external_id:
+            item.external_id || `manual_${normalizeTitleKey(item.title)}`,
+          category: preferredCategory || item.category || undefined,
+          title: item.title,
+          original_title: item.original_title || item.title,
+          year: item.year ?? null,
+          duration_minutes: item.duration_minutes ?? null,
+          synopsis: item.synopsis || null,
+          genres: Array.isArray(item.genres) ? item.genres : [],
+          cover_url: getResolvedCover(item) || item.cover_url || null,
+          wiki_url: item.wiki_url || null,
+          room_id: activeRoom?.id || null,
+          add_to_room: Boolean(activeRoom),
+        },
+      });
 
-      if (
-        item.external_id &&
-        (item.source === 'wikidata' ||
-          item.source === 'wikipedia' ||
-          item.source === 'tvmaze' ||
-          item.source === 'itunes')
-      ) {
-        const res = await apiFetch('/api/resolve', {
-          method: 'POST',
-          body: {
-            source: item.source,
-            external_id: item.external_id,
-            category: preferredCategory || item.category || undefined,
-            title: item.title,
-            original_title: item.original_title || item.title,
-            year: item.year ?? null,
-            duration_minutes: item.duration_minutes ?? null,
-            synopsis: item.synopsis || null,
-            genres: Array.isArray(item.genres) ? item.genres : [],
-            cover_url: item.cover_url || null,
-            wiki_url: item.wiki_url || null,
-            room_id: activeRoom?.id || null,
-            add_to_room: Boolean(activeRoom),
-          },
-        });
-        resolvedCatalog = res?.item || null;
-        resolvedRoomItem = res?.room_item || null;
-      } else if (activeRoom) {
-        const res = await apiFetch('/api/items', {
-          method: 'POST',
-          body: {
-            room_id: activeRoom.id,
-            category: preferredCategory || item.category || 'movie',
-            title: item.title,
-            year: item.year ?? null,
-            duration_minutes: item.duration_minutes ?? null,
-            synopsis: item.synopsis || null,
-            share_to_catalog: true,
-          },
-        });
-        resolvedCatalog = res?.catalog_item || null;
-        resolvedRoomItem = res?.item || null;
-      }
+      const resolvedCatalog = res?.item || null;
+      const resolvedRoomItem = res?.room_item || null;
 
       if (!resolvedCatalog) {
         throw new Error('No se pudo guardar este título en el catálogo global.');
