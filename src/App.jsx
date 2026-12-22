@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, isSupabaseConfigured } from './lib/supabase.js';
 import { PALETTES, applyTheme } from './lib/palettes.js';
 import { evaluateAchievements, calculateEarnedCoins } from './lib/achievements.js';
@@ -15,6 +15,7 @@ import CatalogView from './components/CatalogView.jsx';
 import RoomHubCard from './components/RoomHubCard.jsx';
 import RoomsPanel from './components/RoomsPanel.jsx';
 import RoomItemsPanel from './components/RoomItemsPanel.jsx';
+import RoomChatPanel from './components/RoomChatPanel.jsx';
 import SlimeWardrobeView from './components/SlimeWardrobeView.jsx';
 import StatsView from './components/StatsView.jsx';
 import AdminPanel from './components/AdminPanel.jsx';
@@ -22,6 +23,7 @@ import SettingsView from './components/SettingsView.jsx';
 import UserMenu from './components/UserMenu.jsx';
 
 const TAPS_STORAGE_KEY = 'marivamood_slime_taps_v1';
+const NOTIF_PREF_KEY = 'marivamood_chat_notif_enabled_v1';
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
 const MAIN_TABS = [
@@ -124,6 +126,9 @@ export default function App() {
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [roomsError, setRoomsError] = useState('');
   const [activeRoomId, setActiveRoomId] = useState('');
+  const [enteredRoomId, setEnteredRoomId] = useState('');
+  const [roomSubTab, setRoomSubTab] = useState('collection');
+  const [unreadChatByRoom, setUnreadChatByRoom] = useState({});
 
   const [roomItems, setRoomItems] = useState([]);
   const [roomReviews, setRoomReviews] = useState([]);
@@ -136,6 +141,19 @@ export default function App() {
   const [deciderOpen, setDeciderOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+
+  const [chatNotifEnabled, setChatNotifEnabled] = useState(() => {
+    try {
+      return (
+        typeof Notification !== 'undefined' &&
+        Notification.permission === 'granted' &&
+        localStorage.getItem(NOTIF_PREF_KEY) !== '0'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [chatToast, setChatToast] = useState(null);
 
   const [paletteId, setPaletteId] = useState('sage');
   const [themeMode, setThemeMode] = useState('night');
@@ -157,6 +175,7 @@ export default function App() {
     text: 'Sin comprobar',
   });
 
+  const handledJoinCodeRef = useRef('');
   const userId = session?.user?.id || '';
 
   const activePalette = useMemo(
@@ -168,6 +187,14 @@ export default function App() {
     () => rooms.find((r) => r.id === activeRoomId) || rooms[0] || null,
     [rooms, activeRoomId]
   );
+
+  const viewedRoom = useMemo(
+    () => (enteredRoomId ? rooms.find((r) => r.id === enteredRoomId) || null : null),
+    [rooms, enteredRoomId]
+  );
+
+  const currentScopeRoomId =
+    activeView === 'rooms' && enteredRoomId ? enteredRoomId : activeRoom?.id || '';
 
   useEffect(() => {
     applyTheme(paletteId, themeMode);
@@ -181,6 +208,20 @@ export default function App() {
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
     return () => window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+  }, []);
+
+  // Escuchar clic en notificaciones del Service Worker para abrir el chat de esa sala
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return undefined;
+    const onSwMessage = (event) => {
+      if (event.data?.type === 'OPEN_ROOM_CHAT' && event.data?.roomId) {
+        setActiveView('rooms');
+        setEnteredRoomId(event.data.roomId);
+        setRoomSubTab('chat');
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
   }, []);
 
   useEffect(() => {
@@ -208,6 +249,7 @@ export default function App() {
         setRoomItems([]);
         setRoomReviews([]);
         setActiveRoomId('');
+        setEnteredRoomId('');
       }
       setSession(nextSession);
       setAuthReady(true);
@@ -272,24 +314,35 @@ export default function App() {
         if (ids.length === 0) {
           setRooms([]);
           setActiveRoomId('');
+          setEnteredRoomId('');
           setRoomItems([]);
           setRoomReviews([]);
           return;
         }
 
-        const { data: roomsData, error: roomsErr } = await supabase
-          .from('rooms')
-          .select('*')
-          .in('id', ids)
-          .order('created_at', { ascending: true });
+        const [{ data: roomsData, error: roomsErr }, { data: allMembersRows }] =
+          await Promise.all([
+            supabase
+              .from('rooms')
+              .select('*')
+              .in('id', ids)
+              .order('created_at', { ascending: true }),
+            supabase.from('room_members').select('room_id, user_id').in('room_id', ids),
+          ]);
 
         if (roomsErr) throw roomsErr;
+
+        const memberCountByRoom = {};
+        for (const row of allMembersRows || []) {
+          memberCountByRoom[row.room_id] = (memberCountByRoom[row.room_id] || 0) + 1;
+        }
 
         const roleByRoom = Object.fromEntries(
           (memberships || []).map((m) => [m.room_id, m.role || 'member'])
         );
         const enriched = (roomsData || []).map((r) => ({
           ...r,
+          member_count: memberCountByRoom[r.id] || 1,
           member_role:
             r.created_by === userId || r.owner_id === userId
               ? 'owner'
@@ -364,6 +417,31 @@ export default function App() {
     loadRooms();
   }, [userId, loadProfile, loadRooms]);
 
+  // Procesar enlaces directos de invitación (?join=CODIGO) al iniciar sesión
+  useEffect(() => {
+    if (!supabase || !userId || isRecovery) return;
+    const params = new URLSearchParams(window.location.search);
+    const joinCode = (params.get('join') || '').trim().toUpperCase();
+    if (!joinCode || handledJoinCodeRef.current === joinCode) return;
+
+    handledJoinCodeRef.current = joinCode;
+    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+
+    supabase
+      .rpc('join_room_by_code', { p_code: joinCode })
+      .then(async ({ data }) => {
+        if (data?.ok && data?.room_id) {
+          await loadRooms(data.room_id);
+          setActiveView('rooms');
+          setEnteredRoomId(data.room_id);
+          setRoomSubTab('collection');
+          setMood('excited');
+        }
+      })
+      .catch(() => {});
+  }, [userId, isRecovery, loadRooms]);
+
   useEffect(() => {
     if (!activeRoom) return;
     if (activeRoom.theme_palette) {
@@ -377,21 +455,153 @@ export default function App() {
   }, [activeRoom]);
 
   useEffect(() => {
-    if (!activeRoomId) return;
-    loadRoomItems(activeRoomId);
-  }, [activeRoomId, loadRoomItems]);
+    if (!currentScopeRoomId) return;
+    loadRoomItems(currentScopeRoomId);
+  }, [currentScopeRoomId, loadRoomItems]);
 
   const handleRealtimeSync = useCallback(() => {
-    if (activeRoomId) {
-      loadRoomItems(activeRoomId, { silent: true });
+    if (currentScopeRoomId) {
+      loadRoomItems(currentScopeRoomId, { silent: true });
     }
-  }, [activeRoomId, loadRoomItems]);
+  }, [currentScopeRoomId, loadRoomItems]);
 
   const { liveNotice, dismissLiveNotice } = useRoomRealtime({
-    roomId: activeRoomId,
+    roomId: currentScopeRoomId,
     currentUserId: userId,
     onSyncRequested: handleRealtimeSync,
   });
+
+  // Escucha global de mensajes nuevos en cualquiera de tus salas para notificaciones móviles
+  useEffect(() => {
+    if (!supabase || !userId || rooms.length === 0) return undefined;
+
+    const myRoomMap = new Map(rooms.map((r) => [r.id, r]));
+
+    const chatNotifyChannel = supabase
+      .channel(`user-room-chat-notify-${userId}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'room_messages',
+        },
+        async (payload) => {
+          const msg = payload?.new;
+          if (!msg || msg.user_id === userId) return;
+          const targetRoom = myRoomMap.get(msg.room_id);
+          if (!targetRoom) return;
+
+          const isLookingAtThisChat =
+            !document.hidden &&
+            activeView === 'rooms' &&
+            enteredRoomId === msg.room_id &&
+            roomSubTab === 'chat';
+
+          if (!isLookingAtThisChat) {
+            setUnreadChatByRoom((prev) => ({
+              ...prev,
+              [msg.room_id]: (prev[msg.room_id] || 0) + 1,
+            }));
+
+            setChatToast({
+              roomId: msg.room_id,
+              roomName: targetRoom.name,
+              preview: String(msg.content || '').slice(0, 80),
+            });
+          }
+
+          if (
+            chatNotifEnabled &&
+            typeof Notification !== 'undefined' &&
+            Notification.permission === 'granted' &&
+            (document.hidden || !isLookingAtThisChat)
+          ) {
+            const title = `Mariva Mood · ${targetRoom.name}`;
+            const options = {
+              body: String(msg.content || 'Nuevo mensaje en la sala').slice(0, 140),
+              icon: '/icons/icon-mint-192.png',
+              badge: '/icons/icon-mint-192.png',
+              tag: `chat-${msg.room_id}`,
+              data: { url: '/', roomId: msg.room_id },
+            };
+
+            try {
+              if (navigator.serviceWorker) {
+                const reg = await navigator.serviceWorker.ready;
+                await reg.showNotification(title, options);
+              } else {
+                new Notification(title, options);
+              }
+            } catch {
+              // Ignorar si el navegador bloquea notificaciones en primer plano
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(chatNotifyChannel);
+    };
+  }, [supabase, userId, rooms, activeView, enteredRoomId, roomSubTab, chatNotifEnabled]);
+
+  async function handleEnableChatNotifications() {
+    if (typeof Notification === 'undefined') {
+      return {
+        ok: false,
+        message: 'Este navegador no soporta notificaciones nativas.',
+      };
+    }
+
+    let permission = Notification.permission;
+    if (permission !== 'granted') {
+      permission = await Notification.requestPermission();
+    }
+
+    if (permission !== 'granted') {
+      setChatNotifEnabled(false);
+      return {
+        ok: false,
+        message: 'Permiso denegado. Actívalo en los ajustes del navegador o del móvil.',
+      };
+    }
+
+    try {
+      localStorage.setItem(NOTIF_PREF_KEY, '1');
+    } catch {
+      // Ignorar
+    }
+    setChatNotifEnabled(true);
+
+    try {
+      if (navigator.serviceWorker) {
+        const reg = await navigator.serviceWorker.ready;
+        await reg.showNotification('Mariva Mood · Avisos listos', {
+          body: 'Te avisaremos cuando alguien escriba en el chat de tu sala.',
+          icon: '/icons/icon-mint-192.png',
+          badge: '/icons/icon-mint-192.png',
+          tag: 'marivamood-notif-test',
+        });
+      }
+    } catch {
+      // Ignorar
+    }
+
+    return {
+      ok: true,
+      message: 'Notificaciones activadas en este dispositivo.',
+    };
+  }
+
+  function handleDisableChatNotifications() {
+    try {
+      localStorage.setItem(NOTIF_PREF_KEY, '0');
+    } catch {
+      // Ignorar
+    }
+    setChatNotifEnabled(false);
+  }
 
   function handleSelectRoom(roomId) {
     setActiveRoomId(roomId);
@@ -399,8 +609,15 @@ export default function App() {
     setMood('calm');
   }
 
+  function handleEnterRoom(roomId) {
+    setEnteredRoomId(roomId);
+    setRoomSubTab('collection');
+    setUnreadChatByRoom((prev) => ({ ...prev, [roomId]: 0 }));
+    setMood('happy');
+  }
+
   function handleRoomCreated(newRoom) {
-    const withRole = { ...newRoom, member_role: 'owner' };
+    const withRole = { ...newRoom, member_role: 'owner', member_count: 1 };
     setRooms((prev) => [...prev.filter((r) => r.id !== newRoom.id), withRole]);
     setActiveRoomId(newRoom.id);
     if (userId) localStorage.setItem(activeRoomStorageKey(userId), newRoom.id);
@@ -420,6 +637,9 @@ export default function App() {
   }
 
   function handleRoomLeft(leftRoomId) {
+    if (enteredRoomId === leftRoomId) {
+      setEnteredRoomId('');
+    }
     setRooms((prev) => {
       const remaining = prev.filter((room) => room.id !== leftRoomId);
       const nextActive = remaining[0]?.id || '';
@@ -436,7 +656,7 @@ export default function App() {
   }
 
   function handleItemAdded(newItem) {
-    if (!newItem || newItem.room_id !== activeRoomId) return;
+    if (!newItem || newItem.room_id !== currentScopeRoomId) return;
     setRoomItems((prev) => [newItem, ...prev.filter((entry) => entry.id !== newItem.id)]);
   }
 
@@ -644,6 +864,7 @@ export default function App() {
   );
 
   const availableCoins = Math.max(0, earnedCoins - spentCoins);
+  const deciderTargetRoom = viewedRoom || activeRoom;
 
   return (
     <>
@@ -676,11 +897,14 @@ export default function App() {
         <QuickDeciderModal
           isOpen={deciderOpen}
           onClose={() => setDeciderOpen(false)}
-          activeRoom={activeRoom}
+          activeRoom={deciderTargetRoom}
           items={roomItems}
           onItemUpdated={handleItemUpdated}
           onMoodChange={setMood}
-          onNavigateToLibrary={() => setActiveView('rooms')}
+          onNavigateToLibrary={() => {
+            setActiveView('rooms');
+            if (deciderTargetRoom?.id) setEnteredRoomId(deciderTargetRoom.id);
+          }}
         />
       )}
 
@@ -700,6 +924,37 @@ export default function App() {
             className="realtime-toast-close"
             onClick={dismissLiveNotice}
             aria-label="Cerrar aviso"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {session && !isRecovery && chatToast && (
+        <div className="realtime-toast" role="status" aria-live="polite">
+          <span className="brand-dot" />
+          <span>
+            <strong>{chatToast.roomName}:</strong> {chatToast.preview}
+          </span>
+          <button
+            type="button"
+            className="mini-btn"
+            onClick={() => {
+              const rId = chatToast.roomId;
+              setChatToast(null);
+              setActiveView('rooms');
+              setEnteredRoomId(rId);
+              setRoomSubTab('chat');
+              setUnreadChatByRoom((prev) => ({ ...prev, [rId]: 0 }));
+            }}
+          >
+            Abrir
+          </button>
+          <button
+            type="button"
+            className="realtime-toast-close"
+            onClick={() => setChatToast(null)}
+            aria-label="Cerrar aviso de chat"
           >
             ✕
           </button>
@@ -727,7 +982,10 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   className={`nav-pill-btn ${activeView === tab.id ? 'is-active' : ''}`}
-                  onClick={() => setActiveView(tab.id)}
+                  onClick={() => {
+                    setActiveView(tab.id);
+                    if (tab.id === 'rooms') setEnteredRoomId('');
+                  }}
                 >
                   {tab.label}
                 </button>
@@ -751,7 +1009,10 @@ export default function App() {
                 email={session.user.email}
                 activeView={activeView}
                 signingOut={signingOut}
-                onNavigate={setActiveView}
+                onNavigate={(nextView) => {
+                  setActiveView(nextView);
+                  if (nextView === 'rooms') setEnteredRoomId('');
+                }}
                 onOpenInstallModal={() => setInstallModalOpen(true)}
                 onSignOut={handleSignOut}
               />
@@ -806,29 +1067,65 @@ export default function App() {
             refreshNonce={catalogRefreshNonce}
             onItemAdded={handleItemAdded}
             onOpenDecider={() => setDeciderOpen(true)}
-            onNavigate={setActiveView}
+            onNavigate={(nextView) => {
+              setActiveView(nextView);
+              if (nextView === 'rooms' && activeRoom?.id) {
+                setEnteredRoomId(activeRoom.id);
+                setRoomSubTab('collection');
+              }
+            }}
             onMoodChange={setMood}
           />
         ) : activeView === 'rooms' ? (
-          <>
-            <section className="liquid-card panel-card">
-              <div className="panel-header-row">
-                <div>
-                  <h2 className="panel-title">Salas</h2>
-                  <p className="panel-subtitle">
-                    Vuestro espacio compartido en tiempo real para pelis, series, planes y listas.
-                  </p>
-                </div>
+          viewedRoom ? (
+            <>
+              <div className="room-detail-topbar">
+                <button
+                  type="button"
+                  className="btn-secondary room-back-btn"
+                  onClick={() => setEnteredRoomId('')}
+                >
+                  ← Volver a mis salas
+                </button>
+              </div>
 
-                <div className="hero-actions">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => setShowRoomsHelp((v) => !v)}
-                  >
-                    {showRoomsHelp ? 'Ocultar guía' : '¿Cómo funciona?'}
-                  </button>
-                  {activeRoom && (
+              <RoomHubCard
+                activeRoom={viewedRoom}
+                isDefaultActiveRoom={activeRoom?.id === viewedRoom.id}
+                currentUserId={userId}
+                onActivateRoom={handleSelectRoom}
+                onRoomUpdated={handleRoomUpdated}
+                onRoomLeft={handleRoomLeft}
+                onMoodChange={setMood}
+              />
+
+              <section className="liquid-card panel-card room-inner-nav-card">
+                <div className="panel-header-row">
+                  <div className="filter-pills">
+                    <button
+                      type="button"
+                      className={`chip chip-btn ${roomSubTab === 'collection' ? 'is-active' : ''}`}
+                      onClick={() => setRoomSubTab('collection')}
+                    >
+                      Colección y listas ({roomItems.length})
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`chip chip-btn ${roomSubTab === 'chat' ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setRoomSubTab('chat');
+                        setUnreadChatByRoom((prev) => ({ ...prev, [viewedRoom.id]: 0 }));
+                      }}
+                    >
+                      Chat de la sala
+                      {unreadChatByRoom[viewedRoom.id] > 0
+                        ? ` (${unreadChatByRoom[viewedRoom.id]} nuevos)`
+                        : ''}
+                    </button>
+                  </div>
+
+                  {roomSubTab === 'collection' && (
                     <button
                       type="button"
                       className="btn-primary"
@@ -838,76 +1135,101 @@ export default function App() {
                     </button>
                   )}
                 </div>
-              </div>
+              </section>
 
-              {showRoomsHelp && (
-                <div className="rooms-guide-grid">
-                  <div className="rooms-guide-card">
-                    <div className="search-result-title">1. Crea o entra en una sala</div>
-                    <p className="panel-subtitle">
-                      Cada sala es un espacio privado sincronizado en tiempo real. Lo que añadas
-                      o marques como visto aparece al instante en los dispositivos de todos.
-                    </p>
-                  </div>
-
-                  <div className="rooms-guide-card">
-                    <div className="search-result-title">2. Invita con un código</div>
-                    <p className="panel-subtitle">
-                      Comparte el código de 8 letras de tu sala para que tu pareja o amigos se
-                      unan desde «Unirse con código».
-                    </p>
-                  </div>
-
-                  <div className="rooms-guide-card">
-                    <div className="search-result-title">3. Organiza por listas</div>
-                    <p className="panel-subtitle">
-                      Crea listas temáticas dentro de cada sala (maratones, citas, viajes,
-                      juegos o comida) y puntúa lo que ya habéis visto.
-                    </p>
-                  </div>
-                </div>
+              {roomSubTab === 'collection' ? (
+                <RoomItemsPanel
+                  activeRoom={viewedRoom}
+                  items={roomItems}
+                  reviews={roomReviews}
+                  currentUserId={userId}
+                  loading={itemsLoading}
+                  errorText={itemsError}
+                  onRefreshItems={() => loadRoomItems(viewedRoom.id)}
+                  onItemAdded={handleItemAdded}
+                  onItemUpdated={handleItemUpdated}
+                  onItemRemoved={handleItemRemoved}
+                  onReviewSaved={handleReviewSaved}
+                  onMoodChange={setMood}
+                />
+              ) : (
+                <RoomChatPanel
+                  room={viewedRoom}
+                  currentUserId={userId}
+                  notificationsEnabled={chatNotifEnabled}
+                  onEnableNotifications={handleEnableChatNotifications}
+                  onDisableNotifications={handleDisableChatNotifications}
+                  onMoodChange={setMood}
+                />
               )}
-            </section>
+            </>
+          ) : (
+            <>
+              <section className="liquid-card panel-card">
+                <div className="panel-header-row">
+                  <div>
+                    <h2 className="panel-title">Salas</h2>
+                    <p className="panel-subtitle">
+                      Vuestro espacio compartido en tiempo real para pelis, series, planes y
+                      listas.
+                    </p>
+                  </div>
 
-            {activeRoom && (
-              <RoomHubCard
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setShowRoomsHelp((v) => !v)}
+                  >
+                    {showRoomsHelp ? 'Ocultar guía' : '¿Cómo funciona?'}
+                  </button>
+                </div>
+
+                {showRoomsHelp && (
+                  <div className="rooms-guide-grid">
+                    <div className="rooms-guide-card">
+                      <div className="search-result-title">1. Crea o entra en una sala</div>
+                      <p className="panel-subtitle">
+                        Cada sala es un espacio privado sincronizado en tiempo real. Lo que añadas
+                        o marques como visto aparece al instante en los dispositivos de todos.
+                      </p>
+                    </div>
+
+                    <div className="rooms-guide-card">
+                      <div className="search-result-title">2. Invita con código o enlace</div>
+                      <p className="panel-subtitle">
+                        Dentro de cada sala puedes copiar su código de invitación o un enlace
+                        directo para que tu pareja o amigos entren al momento.
+                      </p>
+                    </div>
+
+                    <div className="rooms-guide-card">
+                      <div className="search-result-title">3. Activa o entra a explorar</div>
+                      <p className="panel-subtitle">
+                        Pulsa <strong>Activar</strong> en una sala para que sea donde se guarden
+                        las pelis del Catálogo, o pulsa en la tarjeta para ver su colección y
+                        chatear.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <RoomsPanel
+                rooms={rooms}
                 activeRoom={activeRoom}
-                currentUserId={userId}
-                onRoomUpdated={handleRoomUpdated}
-                onRoomLeft={handleRoomLeft}
+                loading={roomsLoading}
+                errorText={roomsError}
+                themeMode={themeMode}
+                paletteId={paletteId}
+                onSelectRoom={handleSelectRoom}
+                onEnterRoom={handleEnterRoom}
+                onRefreshRooms={() => loadRooms(activeRoomId)}
+                onRoomCreated={handleRoomCreated}
+                onRoomJoined={handleRoomJoined}
                 onMoodChange={setMood}
               />
-            )}
-
-            <RoomsPanel
-              rooms={rooms}
-              activeRoom={activeRoom}
-              loading={roomsLoading}
-              errorText={roomsError}
-              themeMode={themeMode}
-              paletteId={paletteId}
-              onSelectRoom={handleSelectRoom}
-              onRefreshRooms={() => loadRooms(activeRoomId)}
-              onRoomCreated={handleRoomCreated}
-              onRoomJoined={handleRoomJoined}
-              onMoodChange={setMood}
-            />
-
-            <RoomItemsPanel
-              activeRoom={activeRoom}
-              items={roomItems}
-              reviews={roomReviews}
-              currentUserId={userId}
-              loading={itemsLoading}
-              errorText={itemsError}
-              onRefreshItems={() => loadRoomItems(activeRoomId)}
-              onItemAdded={handleItemAdded}
-              onItemUpdated={handleItemUpdated}
-              onItemRemoved={handleItemRemoved}
-              onReviewSaved={handleReviewSaved}
-              onMoodChange={setMood}
-            />
-          </>
+            </>
+          )
         ) : activeView === 'slime' ? (
           <SlimeWardrobeView
             palette={activePalette}

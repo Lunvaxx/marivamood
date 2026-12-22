@@ -8,7 +8,9 @@ function getInitials(member) {
 
 export default function RoomHubCard({
   activeRoom,
+  isDefaultActiveRoom = false,
   currentUserId,
+  onActivateRoom,
   onRoomUpdated,
   onRoomLeft,
   onMoodChange,
@@ -108,19 +110,24 @@ export default function RoomHubCard({
     const code = activeRoom.invite_code || '';
     if (!code) return;
 
-    const textToCopy =
-      type === 'invite'
-        ? `¡Únete a nuestra sala «${activeRoom.name}» en Mariva Mood! Código de invitación: ${code}`
-        : code;
+    const inviteUrl = `${window.location.origin}/?join=${encodeURIComponent(code)}`;
+    const textToCopy = type === 'link' ? inviteUrl : code;
 
     try {
       await navigator.clipboard.writeText(textToCopy);
       setCopiedType(type);
+      setStatusFeedback({
+        type: 'ok',
+        text:
+          type === 'link'
+            ? 'Enlace directo de invitación copiado al portapapeles.'
+            : `Código ${code} copiado al portapapeles.`,
+      });
       window.setTimeout(() => setCopiedType(''), 2200);
     } catch {
       setStatusFeedback({
-        type: 'error',
-        text: `No se pudo copiar automáticamente. Código: ${code}`,
+        type: 'info',
+        text: type === 'link' ? `Enlace: ${inviteUrl}` : `Código: ${code}`,
       });
     }
   }
@@ -197,6 +204,7 @@ export default function RoomHubCard({
       await supabase.from('list_items').delete().eq('room_id', activeRoom.id);
       await supabase.from('lists').delete().eq('room_id', activeRoom.id);
       await supabase.from('item_reviews').delete().eq('room_id', activeRoom.id);
+      await supabase.from('room_messages').delete().eq('room_id', activeRoom.id);
       await supabase.from('room_items').delete().eq('room_id', activeRoom.id);
       await supabase.from('room_members').delete().eq('room_id', activeRoom.id);
 
@@ -222,7 +230,7 @@ export default function RoomHubCard({
       <div className="panel-header-row">
         <div>
           <div className="hero-eyebrow">
-            Sala compartida · {members.length}/{activeRoom.max_members || 2} participantes
+            Sala · {members.length}/{activeRoom.max_members || 2} participantes
           </div>
 
           {isRenaming ? (
@@ -251,13 +259,21 @@ export default function RoomHubCard({
               </button>
             </form>
           ) : (
-            <h3 className="panel-title">
+            <h2 className="panel-title">
               {activeRoom.name} {activeRoom.is_pro ? '· Pro' : ''}
-            </h3>
+            </h2>
           )}
         </div>
 
         <div className="hero-actions">
+          <button
+            type="button"
+            className={`mini-btn ${isDefaultActiveRoom ? 'is-equipped-btn' : ''}`}
+            onClick={() => onActivateRoom && onActivateRoom(activeRoom.id)}
+          >
+            {isDefaultActiveRoom ? 'Sala activa ✓' : 'Activar esta sala'}
+          </button>
+
           <button
             type="button"
             className="btn-secondary"
@@ -271,9 +287,9 @@ export default function RoomHubCard({
           <button
             type="button"
             className="btn-secondary"
-            onClick={() => handleCopy('invite')}
+            onClick={() => handleCopy('link')}
           >
-            {copiedType === 'invite' ? '¡Invitación lista!' : 'Copiar invitación'}
+            {copiedType === 'link' ? '¡Enlace copiado!' : 'Copiar enlace'}
           </button>
 
           {isOwner && !isRenaming && (
@@ -318,7 +334,7 @@ export default function RoomHubCard({
         <div className="form-alert is-error" role="alert">
           <span>
             ¿Seguro que quieres eliminar la sala «{activeRoom.name}»? Se borrarán todas sus listas,
-            fichas y reseñas de forma permanente.
+            fichas, mensajes y reseñas de forma permanente.
           </span>
           <div className="hero-actions" style={{ marginTop: '8px' }}>
             <button
@@ -343,7 +359,10 @@ export default function RoomHubCard({
 
       {confirmLeave && !isOwner && (
         <div className="form-alert is-info">
-          <span>¿Seguro que quieres salir de «{activeRoom.name}»? Podrás volver a entrar con su código.</span>
+          <span>
+            ¿Seguro que quieres salir de «{activeRoom.name}»? Podrás volver a entrar con su
+            código.
+          </span>
           <div className="hero-actions" style={{ marginTop: '8px' }}>
             <button
               type="button"
@@ -375,7 +394,8 @@ export default function RoomHubCard({
           <span className="wardrobe-item-meta">Cargando participantes…</span>
         ) : members.length === 0 ? (
           <span className="wardrobe-item-meta">
-            Comparte el código <strong>{activeRoom.invite_code}</strong> para invitar a tu pareja o amigos.
+            Comparte el código <strong>{activeRoom.invite_code}</strong> o el enlace directo para
+            invitar a tu pareja o amigos.
           </span>
         ) : (
           members.map((member) => {

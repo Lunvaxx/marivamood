@@ -1,4 +1,4 @@
-const CACHE_NAME = 'marivamood-shell-v2';
+const CACHE_NAME = 'marivamood-shell-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -26,5 +26,53 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = { body: event.data ? event.data.text() : 'Nuevo mensaje en tu sala.' };
+  }
+
+  const title = payload.title || 'Mariva Mood';
+  const options = {
+    body: payload.body || 'Tienes un mensaje nuevo en la sala.',
+    icon: '/icons/icon-mint-192.png',
+    badge: '/icons/icon-mint-192.png',
+    tag: payload.tag || 'marivamood-chat',
+    vibrate: [180, 80, 180],
+    data: {
+      url: payload.url || '/',
+      roomId: payload.roomId || '',
+    },
+  };
+
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification?.data?.url || '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client) {
+          client.focus();
+          client.postMessage({
+            type: 'OPEN_ROOM_CHAT',
+            roomId: event.notification?.data?.roomId || '',
+          });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
   );
 });

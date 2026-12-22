@@ -20,6 +20,7 @@ export default function RoomsPanel({
   themeMode,
   paletteId,
   onSelectRoom,
+  onEnterRoom,
   onRefreshRooms,
   onRoomCreated,
   onRoomJoined,
@@ -29,7 +30,6 @@ export default function RoomsPanel({
   const [inviteCode, setInviteCode] = useState('');
   const [creating, setCreating] = useState(false);
   const [joining, setJoining] = useState(false);
-  const [copiedId, setCopiedId] = useState('');
   const [feedback, setFeedback] = useState(null);
 
   async function handleCreateRoom(event) {
@@ -59,7 +59,7 @@ export default function RoomsPanel({
       setRoomName('');
       setFeedback({
         type: 'ok',
-        text: `Sala «${data.name}» creada. Código para invitar: ${data.invite_code}.`,
+        text: `Sala «${data.name}» creada. Código: ${data.invite_code}.`,
       });
       if (onRoomCreated) onRoomCreated(data);
       if (onMoodChange) onMoodChange('excited');
@@ -104,7 +104,7 @@ export default function RoomsPanel({
         type: 'ok',
         text:
           data.status === 'already_member'
-            ? `Ya estabas dentro de «${data.room_name}». La hemos seleccionado.`
+            ? `Ya estabas dentro de «${data.room_name}».`
             : `Te has unido a «${data.room_name}».`,
       });
       if (onRoomJoined) await onRoomJoined(data.room_id);
@@ -120,165 +120,181 @@ export default function RoomsPanel({
     }
   }
 
-  async function handleCopyCode(room) {
-    try {
-      await navigator.clipboard.writeText(room.invite_code);
-      setCopiedId(room.id);
-      setFeedback({
-        type: 'ok',
-        text: `Código ${room.invite_code} copiado al portapapeles.`,
-      });
-      setTimeout(() => {
-        setCopiedId((prev) => (prev === room.id ? '' : prev));
-      }, 2000);
-    } catch {
-      setFeedback({
-        type: 'info',
-        text: `Copia manualmente este código: ${room.invite_code}`,
-      });
-    }
+  function handleActivateClick(event, room) {
+    event.stopPropagation();
+    if (onSelectRoom) onSelectRoom(room.id);
+    setFeedback({
+      type: 'ok',
+      text: `Sala «${room.name}» activada como destino para el Catálogo.`,
+    });
   }
 
   return (
-    <section className="liquid-card panel-card">
-      <div className="panel-header-row">
-        <div>
-          <h2 className="panel-title">Tus salas</h2>
-          <p className="panel-subtitle">
-            Crea tu propia sala o únete con un código de invitación de 8 caracteres para guardar
-            fichas y probar la IA sobre esa sala.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={onRefreshRooms}
-          disabled={loading}
-        >
-          {loading ? 'Actualizando…' : 'Recargar'}
-        </button>
-      </div>
-
-      {errorText && (
-        <div className="form-alert is-error" role="status">
-          {errorText}
-        </div>
-      )}
-
-      {rooms.length > 0 ? (
-        <div className="rooms-grid">
-          {rooms.map((room) => {
-            const isActive = activeRoom?.id === room.id;
-            return (
-              <article
-                key={room.id}
-                className={`room-tile ${isActive ? 'is-active' : ''}`}
-              >
-                <div className="room-tile-top">
-                  <button
-                    type="button"
-                    className="room-select-btn"
-                    onClick={() => onSelectRoom(room.id)}
-                  >
-                    <span className="room-tile-name">{room.name}</span>
-                    <span className="room-tile-meta">
-                      {room.member_role === 'owner' ? 'Propietario/a' : 'Miembro'} ·{' '}
-                      {room.is_pro ? 'Pro' : 'Gratis'} · Máx. {room.max_members}
-                    </span>
-                  </button>
-                  {isActive && <span className="status-pill is-ok">Activa</span>}
-                </div>
-
-                <div className="room-code-row">
-                  <span className="room-code-badge">
-                    Código: <strong>{room.invite_code}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    className="mini-btn"
-                    onClick={() => handleCopyCode(room)}
-                  >
-                    {copiedId === room.id ? 'Copiado ✓' : 'Copiar'}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      ) : (
-        !loading && (
-          <div className="form-alert is-info">
-            Todavía no formas parte de ninguna sala. Crea una ahora o introduce el código de una
-            que te hayan compartido.
+    <>
+      <section className="liquid-card panel-card">
+        <div className="panel-header-row">
+          <div>
+            <h3 className="panel-title">Unirse o crear una sala</h3>
+            <p className="panel-subtitle">
+              Introduce un código de invitación para entrar en una sala compartida o crea la tuya.
+            </p>
           </div>
-        )
-      )}
+        </div>
 
-      <div className="rooms-forms-grid">
-        <form className="auth-form" onSubmit={handleCreateRoom} noValidate>
-          <div className="field-group">
-            <label className="field-label" htmlFor="new-room-name">
-              Crear sala nueva
-            </label>
-            <div className="search-bar">
-              <input
-                id="new-room-name"
-                type="text"
-                className="field-input"
-                placeholder="Ej. Noches de peli"
-                maxLength={60}
-                value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                disabled={creating}
-              />
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={creating || !roomName.trim()}
-              >
-                {creating ? 'Creando…' : 'Crear'}
-              </button>
+        <div className="rooms-forms-grid">
+          <form className="auth-form" onSubmit={handleJoinRoom} noValidate>
+            <div className="field-group">
+              <label className="field-label" htmlFor="join-room-code">
+                Tengo un código de sala
+              </label>
+              <div className="search-bar">
+                <input
+                  id="join-room-code"
+                  type="text"
+                  className="field-input code-input"
+                  placeholder="EJ. AB12CD34"
+                  maxLength={12}
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                  disabled={joining}
+                />
+                <button
+                  type="submit"
+                  className="btn-secondary"
+                  disabled={joining || !inviteCode.trim()}
+                >
+                  {joining ? 'Entrando…' : 'Unirse'}
+                </button>
+              </div>
             </div>
-          </div>
-        </form>
+          </form>
 
-        <form className="auth-form" onSubmit={handleJoinRoom} noValidate>
-          <div className="field-group">
-            <label className="field-label" htmlFor="join-room-code">
-              Unirse con código
-            </label>
-            <div className="search-bar">
-              <input
-                id="join-room-code"
-                type="text"
-                className="field-input code-input"
-                placeholder="EJ. AB12CD34"
-                maxLength={12}
-                autoCapitalize="characters"
-                autoCorrect="off"
-                spellCheck={false}
-                value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                disabled={joining}
-              />
-              <button
-                type="submit"
-                className="btn-secondary"
-                disabled={joining || !inviteCode.trim()}
-              >
-                {joining ? 'Entrando…' : 'Unirse'}
-              </button>
+          <form className="auth-form" onSubmit={handleCreateRoom} noValidate>
+            <div className="field-group">
+              <label className="field-label" htmlFor="new-room-name">
+                Crear sala nueva
+              </label>
+              <div className="search-bar">
+                <input
+                  id="new-room-name"
+                  type="text"
+                  className="field-input"
+                  placeholder="Ej. Noches de peli"
+                  maxLength={60}
+                  value={roomName}
+                  onChange={(e) => setRoomName(e.target.value)}
+                  disabled={creating}
+                />
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={creating || !roomName.trim()}
+                >
+                  {creating ? 'Creando…' : 'Crear'}
+                </button>
+              </div>
             </div>
-          </div>
-        </form>
-      </div>
-
-      {feedback && (
-        <div className={`form-alert is-${feedback.type}`} role="status">
-          {feedback.text}
+          </form>
         </div>
-      )}
-    </section>
+
+        {feedback && (
+          <div className={`form-alert is-${feedback.type}`} role="status">
+            {feedback.text}
+          </div>
+        )}
+      </section>
+
+      <section className="liquid-card panel-card">
+        <div className="panel-header-row">
+          <div>
+            <h3 className="panel-title">Tus salas ({rooms.length})</h3>
+            <p className="panel-subtitle">
+              Pulsa en una sala para entrar y ver sus fichas, participantes y chat. Usa{' '}
+              <strong>Activar</strong> para elegir en cuál se guardan los títulos del Catálogo.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="mini-btn"
+            onClick={onRefreshRooms}
+            disabled={loading}
+          >
+            {loading ? 'Actualizando…' : 'Recargar'}
+          </button>
+        </div>
+
+        {errorText && (
+          <div className="form-alert is-error" role="status">
+            {errorText}
+          </div>
+        )}
+
+        {rooms.length > 0 ? (
+          <div className="rooms-grid">
+            {rooms.map((room) => {
+              const isActive = activeRoom?.id === room.id;
+              const membersCount = Number(room.member_count) || 1;
+              const maxMembers = Number(room.max_members) || (room.is_pro ? 10 : 2);
+
+              return (
+                <article
+                  key={room.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`room-tile room-entry-card ${isActive ? 'is-active' : ''}`}
+                  onClick={() => onEnterRoom && onEnterRoom(room.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (onEnterRoom) onEnterRoom(room.id);
+                    }
+                  }}
+                >
+                  <div className="room-tile-top">
+                    <div className="room-select-btn">
+                      <span className="room-tile-name">
+                        {room.name} {room.is_pro ? '· Pro' : ''}
+                      </span>
+                      <span className="room-tile-meta">
+                        {membersCount}/{maxMembers}{' '}
+                        {membersCount === 1 ? 'participante' : 'participantes'} ·{' '}
+                        {room.member_role === 'owner' ? 'Propietario/a' : 'Miembro'}
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      className={`mini-btn room-activate-btn ${isActive ? 'is-equipped-btn' : ''}`}
+                      onClick={(e) => handleActivateClick(e, room)}
+                      title={
+                        isActive
+                          ? 'Esta es tu sala activa para el Catálogo'
+                          : 'Activar esta sala para guardar películas y series en ella'
+                      }
+                    >
+                      {isActive ? 'Activa ✓' : 'Activar'}
+                    </button>
+                  </div>
+
+                  <div className="room-tile-footer">
+                    <span className="room-enter-hint">Pulsa en la tarjeta para entrar →</span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          !loading && (
+            <div className="form-alert is-info">
+              Todavía no formas parte de ninguna sala. Crea una arriba o únete con un código.
+            </div>
+          )
+        )}
+      </section>
+    </>
   );
 }
