@@ -23,7 +23,7 @@ function readEnvClean(name) {
 }
 
 export function getSupabaseUrl() {
-  return readEnvClean('SUPABASE_URL').replace(/\/+$/, '');
+  return (readEnvClean('SUPABASE_URL') || readEnvClean('VITE_SUPABASE_URL')).replace(/\/+$/, '');
 }
 
 function describeJwtKey(key) {
@@ -136,37 +136,51 @@ export async function requireUser(req, res) {
   }
 
   const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase.auth.getUser(token);
+  let { data, error } = await supabase.auth.getUser(token);
 
   if (error || !data?.user) {
-    let tokenInfo = 'no_jwt';
+    const userClient = getUserSupabaseClient(req);
+    if (userClient) {
+      const fallback = await userClient.auth.getUser();
+      if (!fallback.error && fallback.data?.user) {
+        data = fallback.data;
+        error = null;
+      }
+    }
+  }
+
+  if (error || !data?.user) {
+    let tokenIss = '';
     const parts = token.split('.');
     if (parts.length === 3) {
       try {
         const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
-        tokenInfo = `iss=${payload.iss || '?'} exp=${payload.exp || '?'} now=${Math.floor(Date.now() / 1000)}`;
+        tokenIss = payload.iss || '';
       } catch {
-        tokenInfo = 'jwt_ilegible';
+        tokenIss = '';
       }
     }
 
-    let urlHost = 'invalida';
-    try {
-      urlHost = new URL(getSupabaseUrl()).host;
-    } catch {
-      urlHost = 'invalida';
-    }
+    const configuredUrl = getSupabaseUrl();
+    const projectMismatch =
+      tokenIss && configuredUrl && !tokenIss.startsWith(configuredUrl);
 
     console.error('[requireUser] getUser falló:', {
       status: error?.status ?? null,
       code: error?.code ?? null,
       message: error?.message ?? 'sin_user',
-      urlHost,
+      configuredUrl,
+      tokenIss,
       serviceKeyInfo: describeJwtKey(readEnvClean('SUPABASE_SERVICE_ROLE_KEY')),
-      tokenInfo,
     });
 
-    res.status(401).json({ ok: false, error: 'INVALID_SESSION' });
+    res.status(401).json({
+      ok: false,
+      error: 'INVALID_SESSION',
+      message: projectMismatch
+        ? 'Las variables SUPABASE_URL y VITE_SUPABASE_URL de Vercel apuntan a proyectos distintos.'
+        : 'Tu sesión no se pudo validar en el servidor. Cierra sesión y vuelve a entrar.',
+    });
     return null;
   }
 

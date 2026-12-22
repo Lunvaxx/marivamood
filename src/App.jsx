@@ -127,8 +127,6 @@ export default function App() {
   const [roomsError, setRoomsError] = useState('');
   const [activeRoomId, setActiveRoomId] = useState('');
   const [enteredRoomId, setEnteredRoomId] = useState('');
-  const [roomSubTab, setRoomSubTab] = useState('collection');
-  const [unreadChatByRoom, setUnreadChatByRoom] = useState({});
 
   const [roomItems, setRoomItems] = useState([]);
   const [roomReviews, setRoomReviews] = useState([]);
@@ -210,14 +208,12 @@ export default function App() {
     return () => window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
   }, []);
 
-  // Escuchar clic en notificaciones del Service Worker para abrir el chat de esa sala
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.serviceWorker) return undefined;
     const onSwMessage = (event) => {
       if (event.data?.type === 'OPEN_ROOM_CHAT' && event.data?.roomId) {
         setActiveView('rooms');
         setEnteredRoomId(event.data.roomId);
-        setRoomSubTab('chat');
       }
     };
     navigator.serviceWorker.addEventListener('message', onSwMessage);
@@ -417,7 +413,6 @@ export default function App() {
     loadRooms();
   }, [userId, loadProfile, loadRooms]);
 
-  // Procesar enlaces directos de invitación (?join=CODIGO) al iniciar sesión
   useEffect(() => {
     if (!supabase || !userId || isRecovery) return;
     const params = new URLSearchParams(window.location.search);
@@ -435,7 +430,6 @@ export default function App() {
           await loadRooms(data.room_id);
           setActiveView('rooms');
           setEnteredRoomId(data.room_id);
-          setRoomSubTab('collection');
           setMood('excited');
         }
       })
@@ -471,7 +465,6 @@ export default function App() {
     onSyncRequested: handleRealtimeSync,
   });
 
-  // Escucha global de mensajes nuevos en cualquiera de tus salas para notificaciones móviles
   useEffect(() => {
     if (!supabase || !userId || rooms.length === 0) return undefined;
 
@@ -492,18 +485,12 @@ export default function App() {
           const targetRoom = myRoomMap.get(msg.room_id);
           if (!targetRoom) return;
 
-          const isLookingAtThisChat =
+          const isViewingThisRoom =
             !document.hidden &&
             activeView === 'rooms' &&
-            enteredRoomId === msg.room_id &&
-            roomSubTab === 'chat';
+            enteredRoomId === msg.room_id;
 
-          if (!isLookingAtThisChat) {
-            setUnreadChatByRoom((prev) => ({
-              ...prev,
-              [msg.room_id]: (prev[msg.room_id] || 0) + 1,
-            }));
-
+          if (!isViewingThisRoom) {
             setChatToast({
               roomId: msg.room_id,
               roomName: targetRoom.name,
@@ -515,7 +502,7 @@ export default function App() {
             chatNotifEnabled &&
             typeof Notification !== 'undefined' &&
             Notification.permission === 'granted' &&
-            (document.hidden || !isLookingAtThisChat)
+            (document.hidden || !isViewingThisRoom)
           ) {
             const title = `Mariva Mood · ${targetRoom.name}`;
             const options = {
@@ -544,7 +531,7 @@ export default function App() {
     return () => {
       supabase.removeChannel(chatNotifyChannel);
     };
-  }, [supabase, userId, rooms, activeView, enteredRoomId, roomSubTab, chatNotifEnabled]);
+  }, [supabase, userId, rooms, activeView, enteredRoomId, chatNotifEnabled]);
 
   async function handleEnableChatNotifications() {
     if (typeof Notification === 'undefined') {
@@ -611,8 +598,6 @@ export default function App() {
 
   function handleEnterRoom(roomId) {
     setEnteredRoomId(roomId);
-    setRoomSubTab('collection');
-    setUnreadChatByRoom((prev) => ({ ...prev, [roomId]: 0 }));
     setMood('happy');
   }
 
@@ -944,8 +929,6 @@ export default function App() {
               setChatToast(null);
               setActiveView('rooms');
               setEnteredRoomId(rId);
-              setRoomSubTab('chat');
-              setUnreadChatByRoom((prev) => ({ ...prev, [rId]: 0 }));
             }}
           >
             Abrir
@@ -1071,7 +1054,6 @@ export default function App() {
               setActiveView(nextView);
               if (nextView === 'rooms' && activeRoom?.id) {
                 setEnteredRoomId(activeRoom.id);
-                setRoomSubTab('collection');
               }
             }}
             onMoodChange={setMood}
@@ -1099,69 +1081,48 @@ export default function App() {
                 onMoodChange={setMood}
               />
 
-              <section className="liquid-card panel-card room-inner-nav-card">
+              <section className="liquid-card panel-card">
                 <div className="panel-header-row">
-                  <div className="filter-pills">
-                    <button
-                      type="button"
-                      className={`chip chip-btn ${roomSubTab === 'collection' ? 'is-active' : ''}`}
-                      onClick={() => setRoomSubTab('collection')}
-                    >
-                      Colección y listas ({roomItems.length})
-                    </button>
-
-                    <button
-                      type="button"
-                      className={`chip chip-btn ${roomSubTab === 'chat' ? 'is-active' : ''}`}
-                      onClick={() => {
-                        setRoomSubTab('chat');
-                        setUnreadChatByRoom((prev) => ({ ...prev, [viewedRoom.id]: 0 }));
-                      }}
-                    >
-                      Chat de la sala
-                      {unreadChatByRoom[viewedRoom.id] > 0
-                        ? ` (${unreadChatByRoom[viewedRoom.id]} nuevos)`
-                        : ''}
-                    </button>
+                  <div>
+                    <h3 className="panel-title">Decisor rápido</h3>
+                    <p className="panel-subtitle">
+                      Elige al azar o filtra entre las {pendingCount} fichas pendientes de esta sala.
+                    </p>
                   </div>
 
-                  {roomSubTab === 'collection' && (
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => setDeciderOpen(true)}
-                    >
-                      ¿Qué elegimos hoy? ({pendingCount})
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => setDeciderOpen(true)}
+                  >
+                    ¿Qué vemos hoy? ({pendingCount})
+                  </button>
                 </div>
               </section>
 
-              {roomSubTab === 'collection' ? (
-                <RoomItemsPanel
-                  activeRoom={viewedRoom}
-                  items={roomItems}
-                  reviews={roomReviews}
-                  currentUserId={userId}
-                  loading={itemsLoading}
-                  errorText={itemsError}
-                  onRefreshItems={() => loadRoomItems(viewedRoom.id)}
-                  onItemAdded={handleItemAdded}
-                  onItemUpdated={handleItemUpdated}
-                  onItemRemoved={handleItemRemoved}
-                  onReviewSaved={handleReviewSaved}
-                  onMoodChange={setMood}
-                />
-              ) : (
-                <RoomChatPanel
-                  room={viewedRoom}
-                  currentUserId={userId}
-                  notificationsEnabled={chatNotifEnabled}
-                  onEnableNotifications={handleEnableChatNotifications}
-                  onDisableNotifications={handleDisableChatNotifications}
-                  onMoodChange={setMood}
-                />
-              )}
+              <RoomChatPanel
+                room={viewedRoom}
+                currentUserId={userId}
+                notificationsEnabled={chatNotifEnabled}
+                onEnableNotifications={handleEnableChatNotifications}
+                onDisableNotifications={handleDisableChatNotifications}
+                onMoodChange={setMood}
+              />
+
+              <RoomItemsPanel
+                activeRoom={viewedRoom}
+                items={roomItems}
+                reviews={roomReviews}
+                currentUserId={userId}
+                loading={itemsLoading}
+                errorText={itemsError}
+                onRefreshItems={() => loadRoomItems(viewedRoom.id)}
+                onItemAdded={handleItemAdded}
+                onItemUpdated={handleItemUpdated}
+                onItemRemoved={handleItemRemoved}
+                onReviewSaved={handleReviewSaved}
+                onMoodChange={setMood}
+              />
             </>
           ) : (
             <>
