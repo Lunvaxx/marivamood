@@ -48,6 +48,7 @@ async function getValidAccessToken(forceRefresh = false) {
     if (!error && data?.session?.access_token) {
       return data.session.access_token;
     }
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     throw new ApiError('Tu sesión ha caducado. Vuelve a iniciar sesión.', {
       code: 'NOT_AUTHENTICATED',
       status: 401,
@@ -62,6 +63,7 @@ async function getValidAccessToken(forceRefresh = false) {
     if (!refreshErr && refreshed?.session?.access_token) {
       return refreshed.session.access_token;
     }
+    await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
     throw new ApiError('Tu sesión no está activa. Vuelve a iniciar sesión.', {
       code: 'NOT_AUTHENTICATED',
       status: 401,

@@ -236,6 +236,17 @@ function getItemWatchLinks(item) {
   return raw.filter((entry) => entry?.platform && getSafeHref(entry?.url));
 }
 
+function getItemTrailer(item) {
+  const raw = item?.trailer || item?.metadata?.trailer || null;
+  if (!raw || typeof raw !== 'object') return null;
+  const safeUrl = getSafeHref(raw.url);
+  if (!safeUrl) return null;
+  return {
+    url: safeUrl,
+    type: raw.type === 'video' ? 'video' : 'youtube',
+  };
+}
+
 function getVisiblePageNumbers(current, total) {
   if (total <= 7) {
     return Array.from({ length: total }, (_, i) => i + 1);
@@ -301,7 +312,7 @@ export default function CatalogView({
   const [posterMap, setPosterMap] = useState(() => readPosterCache());
   const [brokenPosters, setBrokenPosters] = useState(() => new Set());
   const attemptedPosterKeys = useRef(new Set());
-  const attemptedWatchKeys = useRef(new Set());
+  const attemptedMediaKeys = useRef(new Set());
 
   const [filterType, setFilterType] = useState('all');
   const [selectedGenre, setSelectedGenre] = useState('');
@@ -314,7 +325,8 @@ export default function CatalogView({
   const [busyKey, setBusyKey] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
-  const [findingDetailLinks, setFindingDetailLinks] = useState(false);
+  const [findingDetailMedia, setFindingDetailMedia] = useState(false);
+  const [trailerFailed, setTrailerFailed] = useState(false);
 
   // Estado del editor completo de ficha (Admin)
   const [editorItem, setEditorItem] = useState(null);
@@ -350,34 +362,40 @@ export default function CatalogView({
     loadGlobalCatalog();
   }, [loadGlobalCatalog, refreshNonce]);
 
-  // Busca automáticamente las plataformas de streaming al abrir una ficha que aún no las tenga
+  function openDetailModal(item) {
+    setTrailerFailed(false);
+    setSelectedDetail(item);
+  }
+
+  // Busca automáticamente tráiler y plataformas al abrir una ficha que aún no los tenga
   useEffect(() => {
     if (!selectedDetail) {
-      setFindingDetailLinks(false);
+      setFindingDetailMedia(false);
       return undefined;
     }
 
     const existingLinks = getItemWatchLinks(selectedDetail);
-    if (existingLinks.length > 0) {
-      setFindingDetailLinks(false);
+    const existingTrailer = getItemTrailer(selectedDetail);
+    if (existingLinks.length > 0 && existingTrailer) {
+      setFindingDetailMedia(false);
       return undefined;
     }
 
-    const watchKey = selectedDetail.id
+    const mediaKey = selectedDetail.id
       ? `id:${selectedDetail.id}`
       : `title:${normalizeTitleKey(selectedDetail.title)}`;
-    if (attemptedWatchKeys.current.has(watchKey)) {
+    if (attemptedMediaKeys.current.has(mediaKey)) {
       return undefined;
     }
-    attemptedWatchKeys.current.add(watchKey);
+    attemptedMediaKeys.current.add(mediaKey);
 
     let cancelled = false;
-    setFindingDetailLinks(true);
+    setFindingDetailMedia(true);
 
     authedApiFetch('/api/resolve', {
       method: 'POST',
       body: {
-        action: 'auto_watch_links',
+        action: 'auto_media',
         catalog_id: selectedDetail.id || null,
         external_id: selectedDetail.external_id || null,
         title: selectedDetail.title,
@@ -389,20 +407,23 @@ export default function CatalogView({
       .then((res) => {
         if (cancelled) return;
         const links = Array.isArray(res?.watch_links) ? res.watch_links : [];
+        const trailer = res?.trailer || null;
         const updatedItem = res?.item || null;
 
-        if (links.length > 0) {
+        if (links.length > 0 || trailer) {
           setSelectedDetail((prev) => {
             if (!prev || normalizeTitleKey(prev.title) !== normalizeTitleKey(selectedDetail.title)) {
               return prev;
             }
             return {
               ...(updatedItem || prev),
-              watch_links: links,
+              watch_links: links.length > 0 ? links : prev.watch_links,
+              trailer: trailer || prev.trailer,
               metadata: {
                 ...(prev.metadata || {}),
                 ...(updatedItem?.metadata || {}),
-                watch_links: links,
+                ...(links.length > 0 ? { watch_links: links } : {}),
+                ...(trailer ? { trailer } : {}),
               },
             };
           });
@@ -416,7 +437,7 @@ export default function CatalogView({
       })
       .catch(() => {})
       .finally(() => {
-        if (!cancelled) setFindingDetailLinks(false);
+        if (!cancelled) setFindingDetailMedia(false);
       });
 
     return () => {
@@ -571,6 +592,14 @@ export default function CatalogView({
     const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
     if (brokenPosters.has(pKey)) return null;
     return getSafeHref(item.cover_url) || getSafeHref(posterMap[pKey]) || null;
+  }
+
+  function handleClearSearch() {
+    setSearchQuery('');
+    setRemoteSearchResults([]);
+    setSearchInfo('');
+    setFeedback(null);
+    setCurrentPage(1);
   }
 
   function openItemEditor(item) {
@@ -813,7 +842,7 @@ export default function CatalogView({
           );
         } else if (remote.length > 0) {
           setSearchInfo(
-            'Pulsa «+ Peli al catálogo» o «+ Serie al catálogo» para guardarla con su portada y plataformas.'
+            'Pulsa «+ Peli al catálogo» o «+ Serie al catálogo» para guardarla con su portada, tráiler y plataformas.'
           );
         }
         if (onMoodChange) onMoodChange(remote.length + local.length > 0 ? 'excited' : 'calm');
@@ -952,7 +981,7 @@ export default function CatalogView({
         <div>
           <h2 className="panel-title">Catálogo de Películas y Series</h2>
           <p className="panel-subtitle">
-            Toca cualquier título para abrir su ficha, ver dónde está disponible o guardarlo en tu
+            Toca cualquier título para ver su tráiler, dónde está disponible o guardarlo en tu
             sala.
           </p>
         </div>
@@ -985,20 +1014,33 @@ export default function CatalogView({
 
       <form className="auth-form" onSubmit={handleSearchSubmit}>
         <div className="search-bar">
-          <input
-            type="text"
-            className="field-input"
-            placeholder="Buscar película o serie en el catálogo o añadir una nueva…"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-              if (!e.target.value.trim()) {
-                setRemoteSearchResults([]);
-                setSearchInfo('');
-              }
-            }}
-          />
+          <div className="catalog-search-input-wrap">
+            <input
+              type="text"
+              className="field-input"
+              placeholder="Buscar película o serie en el catálogo o añadir una nueva…"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+                if (!e.target.value.trim()) {
+                  setRemoteSearchResults([]);
+                  setSearchInfo('');
+                }
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="catalog-search-clear-btn"
+                onClick={handleClearSearch}
+                aria-label="Borrar búsqueda"
+                title="Borrar búsqueda"
+              >
+                ✕
+              </button>
+            )}
+          </div>
           <button
             type="submit"
             className="btn-primary"
@@ -1052,7 +1094,20 @@ export default function CatalogView({
 
       {(remoteSearchResults.length > 0 || searchInfo) && (
         <div className="catalog-remote-box">
-          <div className="category-group-label">¿NO ESTABA? SÚMALO AL CATÁLOGO</div>
+          <div className="search-result-header">
+            <div className="category-group-label">¿NO ESTABA? SÚMALO AL CATÁLOGO</div>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => {
+                setRemoteSearchResults([]);
+                setSearchInfo('');
+              }}
+              aria-label="Cerrar resultados"
+            >
+              ✕
+            </button>
+          </div>
           {searchInfo && <p className="panel-subtitle">{searchInfo}</p>}
           {remoteSearchResults.length > 0 && (
             <div className="search-results">
@@ -1145,13 +1200,13 @@ export default function CatalogView({
                   key={key}
                   className="catalog-card is-clickable"
                   style={{ cursor: 'pointer' }}
-                  onClick={() => setSelectedDetail(item)}
+                  onClick={() => openDetailModal(item)}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      setSelectedDetail(item);
+                      openDetailModal(item);
                     }
                   }}
                 >
@@ -1302,35 +1357,90 @@ export default function CatalogView({
               className="liquid-card modal-card"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="modal-header-row">
-                <div className="modal-header-info">
-                  <div className="hero-eyebrow">
-                    {selectedDetail.category === 'series' ? 'Serie' : 'Película'}
-                    {selectedDetail.year ? ` · ${selectedDetail.year}` : ''}
-                    {selectedDetail.category === 'series' && selectedDetail.seasons
-                      ? ` · ${selectedDetail.seasons} temp.`
-                      : selectedDetail.duration_minutes
-                        ? ` · ${selectedDetail.duration_minutes} min`
-                        : ''}
-                  </div>
-                  <h3 className="panel-title">{selectedDetail.title}</h3>
-                </div>
-                <button
-                  type="button"
-                  className="mini-btn modal-close-btn"
-                  onClick={() => setSelectedDetail(null)}
-                >
-                  Cerrar
-                </button>
-              </div>
+              {(() => {
+                const detailWatchLinks = getItemWatchLinks(selectedDetail);
+                const detailTrailer = !trailerFailed ? getItemTrailer(selectedDetail) : null;
+                const detailCover = getResolvedCover(selectedDetail);
 
-              {getResolvedCover(selectedDetail) && (
-                <img
-                  src={getResolvedCover(selectedDetail)}
-                  alt={selectedDetail.title}
-                  className="catalog-modal-poster"
-                />
-              )}
+                return (
+                  <>
+                    <div className="modal-header-row">
+                      <div className="modal-header-info">
+                        <div className="hero-eyebrow">
+                          {selectedDetail.category === 'series' ? 'Serie' : 'Película'}
+                          {selectedDetail.year ? ` · ${selectedDetail.year}` : ''}
+                          {selectedDetail.category === 'series' && selectedDetail.seasons
+                            ? ` · ${selectedDetail.seasons} temp.`
+                            : selectedDetail.duration_minutes
+                              ? ` · ${selectedDetail.duration_minutes} min`
+                              : ''}
+                        </div>
+                        <div className="catalog-modal-title-row">
+                          <h3 className="panel-title">{selectedDetail.title}</h3>
+                          {detailWatchLinks.map((link, idx) => (
+                            <a
+                              key={`${link.platform}-${idx}`}
+                              className="btn-primary catalog-watch-inline-btn"
+                              href={getSafeHref(link.url)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              ▶ Ver en {link.platform}
+                            </a>
+                          ))}
+                          {findingDetailMedia && detailWatchLinks.length === 0 && (
+                            <span className="chip">Buscando plataforma…</span>
+                          )}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="mini-btn modal-close-btn"
+                        onClick={() => setSelectedDetail(null)}
+                      >
+                        Cerrar
+                      </button>
+                    </div>
+
+                    {detailTrailer ? (
+                      <div className="catalog-modal-trailer-wrap">
+                        {detailTrailer.type === 'video' ? (
+                          <video
+                            src={detailTrailer.url}
+                            poster={detailCover || undefined}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="catalog-modal-trailer"
+                            onError={() => setTrailerFailed(true)}
+                          />
+                        ) : (
+                          <iframe
+                            src={detailTrailer.url}
+                            title={`Tráiler de ${selectedDetail.title}`}
+                            className="catalog-modal-trailer"
+                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                            allowFullScreen
+                          />
+                        )}
+                      </div>
+                    ) : (
+                      detailCover && (
+                        <div className="catalog-modal-cover-fallback">
+                          <img
+                            src={detailCover}
+                            alt={selectedDetail.title}
+                            className="catalog-modal-poster"
+                          />
+                          {findingDetailMedia && (
+                            <span className="chip">Buscando tráiler…</span>
+                          )}
+                        </div>
+                      )
+                    )}
+                  </>
+                );
+              })()}
 
               {Array.isArray(selectedDetail.genres) && selectedDetail.genres.length > 0 && (
                 <div className="filter-pills">
@@ -1345,39 +1455,6 @@ export default function CatalogView({
               <p className="hero-copy">
                 {selectedDetail.synopsis || 'Sin sinopsis disponible todavía.'}
               </p>
-
-              {(() => {
-                const detailWatchLinks = getItemWatchLinks(selectedDetail);
-                if (findingDetailLinks && detailWatchLinks.length === 0) {
-                  return (
-                    <div className="catalog-watch-section">
-                      <div className="category-group-label">DÓNDE VER</div>
-                      <p className="panel-subtitle">
-                        Buscando en qué plataformas está disponible…
-                      </p>
-                    </div>
-                  );
-                }
-                if (detailWatchLinks.length === 0) return null;
-                return (
-                  <div className="catalog-watch-section">
-                    <div className="category-group-label">DÓNDE VER</div>
-                    <div className="hero-actions">
-                      {detailWatchLinks.map((link, idx) => (
-                        <a
-                          key={`${link.platform}-${idx}`}
-                          className="btn-primary catalog-watch-btn"
-                          href={getSafeHref(link.url)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          ▶ Ver ahora en {link.platform}
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                );
-              })()}
 
               <div className="hero-actions">
                 {(() => {

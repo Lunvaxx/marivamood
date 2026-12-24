@@ -24,6 +24,8 @@ import UserMenu from './components/UserMenu.jsx';
 
 const TAPS_STORAGE_KEY = 'marivamood_slime_taps_v1';
 const NOTIF_PREF_KEY = 'marivamood_chat_notif_enabled_v1';
+const THEME_MODE_STORAGE_KEY = 'marivamood_theme_mode_v1';
+const PALETTE_STORAGE_KEY = 'marivamood_palette_v1';
 const MOOD_CYCLE = ['happy', 'excited', 'calm', 'sleepy'];
 
 const MAIN_TABS = [
@@ -31,6 +33,24 @@ const MAIN_TABS = [
   { id: 'rooms', label: 'Salas' },
   { id: 'slime', label: 'Mi Slime' },
 ];
+
+function getStoredThemeMode() {
+  try {
+    const saved = localStorage.getItem(THEME_MODE_STORAGE_KEY);
+    return saved === 'day' || saved === 'night' ? saved : 'night';
+  } catch {
+    return 'night';
+  }
+}
+
+function getStoredPaletteId() {
+  try {
+    const saved = localStorage.getItem(PALETTE_STORAGE_KEY);
+    return PALETTES.some((p) => p.id === saved) ? saved : 'sage';
+  } catch {
+    return 'sage';
+  }
+}
 
 function activeRoomStorageKey(userId) {
   return `marivamood_active_room_${userId}`;
@@ -153,8 +173,8 @@ export default function App() {
   });
   const [chatToast, setChatToast] = useState(null);
 
-  const [paletteId, setPaletteId] = useState('sage');
-  const [themeMode, setThemeMode] = useState('night');
+  const [paletteId, setPaletteId] = useState(() => getStoredPaletteId());
+  const [themeMode, setThemeMode] = useState(() => getStoredThemeMode());
   const [mood, setMood] = useState('happy');
   const [equippedAccessory, setEquippedAccessory] = useState('none');
   const [purchasedAccessories, setPurchasedAccessories] = useState([]);
@@ -195,6 +215,12 @@ export default function App() {
     activeView === 'rooms' && enteredRoomId ? enteredRoomId : activeRoom?.id || '';
 
   useEffect(() => {
+    try {
+      localStorage.setItem(PALETTE_STORAGE_KEY, paletteId);
+      localStorage.setItem(THEME_MODE_STORAGE_KEY, themeMode);
+    } catch {
+      // Ignorar si el almacenamiento está bloqueado
+    }
     applyTheme(paletteId, themeMode);
     applyCustomAppIcon();
   }, [paletteId, themeMode]);
@@ -438,10 +464,22 @@ export default function App() {
 
   useEffect(() => {
     if (!activeRoom) return;
-    if (activeRoom.theme_palette) {
+    let hasSavedPalette = false;
+    let hasSavedMode = false;
+    try {
+      hasSavedPalette = Boolean(localStorage.getItem(PALETTE_STORAGE_KEY));
+      hasSavedMode = Boolean(localStorage.getItem(THEME_MODE_STORAGE_KEY));
+    } catch {
+      // Ignorar
+    }
+
+    if (!hasSavedPalette && activeRoom.theme_palette) {
       setPaletteId(activeRoom.theme_palette);
     }
-    if (activeRoom.theme_mode === 'day' || activeRoom.theme_mode === 'night') {
+    if (
+      !hasSavedMode &&
+      (activeRoom.theme_mode === 'day' || activeRoom.theme_mode === 'night')
+    ) {
       setThemeMode(activeRoom.theme_mode);
     }
     const nextAcc = activeRoom.slime_accessory || getStoredAccessory(activeRoom.id);
@@ -704,12 +742,44 @@ export default function App() {
 
   function handleSelectPalette(nextId) {
     setPaletteId(nextId);
+    try {
+      localStorage.setItem(PALETTE_STORAGE_KEY, nextId);
+    } catch {
+      // Ignorar
+    }
     setMood('happy');
+
+    if (supabase && activeRoom?.id) {
+      setRooms((prev) =>
+        prev.map((r) => (r.id === activeRoom.id ? { ...r, theme_palette: nextId } : r))
+      );
+      supabase
+        .from('rooms')
+        .update({ theme_palette: nextId })
+        .eq('id', activeRoom.id)
+        .then(() => {});
+    }
   }
 
   function handleSelectMode(nextMode) {
     setThemeMode(nextMode);
+    try {
+      localStorage.setItem(THEME_MODE_STORAGE_KEY, nextMode);
+    } catch {
+      // Ignorar
+    }
     setMood(nextMode === 'night' ? 'sleepy' : 'calm');
+
+    if (supabase && activeRoom?.id) {
+      setRooms((prev) =>
+        prev.map((r) => (r.id === activeRoom.id ? { ...r, theme_mode: nextMode } : r))
+      );
+      supabase
+        .from('rooms')
+        .update({ theme_mode: nextMode })
+        .eq('id', activeRoom.id)
+        .then(() => {});
+    }
   }
 
   function handleToggleMode() {

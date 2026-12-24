@@ -1,6 +1,7 @@
 import { getSupabaseAdmin, isSafeHttpUrl, requireUser } from './_lib/supabase.js';
 import { fetchPosterFallback, searchWikidata } from './_lib/wikimedia.js';
 import { findStreamingWatchLinks } from './_lib/streaming.js';
+import { findTrailerMedia } from './_lib/trailer.js';
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const WIKIPEDIA_ES_API = 'https://es.wikipedia.org/w/api.php';
@@ -68,6 +69,14 @@ function sanitizeWatchLinks(rawLinks) {
     })
     .filter(Boolean)
     .slice(0, 12);
+}
+
+function sanitizeTrailer(rawTrailer) {
+  if (!rawTrailer || typeof rawTrailer !== 'object') return null;
+  const url = cleanText(rawTrailer.url, 1200);
+  if (!url || !isSafeHttpUrl(url)) return null;
+  const type = rawTrailer.type === 'video' ? 'video' : 'youtube';
+  return { url, type };
 }
 
 function withTimeout(promise, ms, fallback = null) {
@@ -334,8 +343,8 @@ export default async function handler(req, res) {
   const body = req.body || {};
   const adminDb = getSupabaseAdmin();
 
-  // 0. Buscar y guardar automáticamente dónde ver una película o serie
-  if (body.action === 'auto_watch_links') {
+  // 0. Buscar y guardar automáticamente plataformas + tráiler pequeño
+  if (body.action === 'auto_media' || body.action === 'auto_watch_links') {
     try {
       const catalogId = cleanText(body.catalog_id, 80);
       const externalId = cleanText(body.external_id, 150);
@@ -344,15 +353,21 @@ export default async function handler(req, res) {
       const year = normalizeYear(body.year);
       const category = body.category === 'series' ? 'series' : 'movie';
       const force = Boolean(body.force);
+      const needTrailer = body.action === 'auto_media';
 
       const existing = await findCatalogRow(adminDb, { catalogId, externalId, title });
       const existingLinks = sanitizeWatchLinks(existing?.metadata?.watch_links);
+      const existingTrailer = sanitizeTrailer(existing?.metadata?.trailer);
 
-      if (!force && existingLinks.length > 0) {
+      const shouldFetchLinks = force || existingLinks.length === 0;
+      const shouldFetchTrailer = needTrailer && (force || !existingTrailer);
+
+      if (!shouldFetchLinks && !shouldFetchTrailer) {
         return sendJson(res, 200, {
           ok: true,
           item: existing,
           watch_links: existingLinks,
+          trailer: existingTrailer,
         });
       }
 
@@ -365,19 +380,38 @@ export default async function handler(req, res) {
         return sendJson(res, 400, { ok: false, error: 'TITLE_REQUIRED' });
       }
 
-      const foundLinks = sanitizeWatchLinks(
-        await findStreamingWatchLinks({
-          title: searchTitle,
-          originalTitle: searchOriginal,
-          year: searchYear,
-          category: searchCategory,
-        })
-      );
+      const [fetchedLinks, fetchedTrailer] = await Promise.all([
+        shouldFetchLinks
+          ? findStreamingWatchLinks({
+              title: searchTitle,
+              originalTitle: searchOriginal,
+              year: searchYear,
+              category: searchCategory,
+            })
+          : Promise.resolve(existingLinks),
+        shouldFetchTrailer
+          ? findTrailerMedia({
+              title: searchTitle,
+              originalTitle: searchOriginal,
+              year: searchYear,
+              category: searchCategory,
+            })
+          : Promise.resolve(existingTrailer),
+      ]);
 
-      if (existing && foundLinks.length > 0) {
+      const finalLinks = sanitizeWatchLinks(
+        fetchedLinks.length > 0 ? fetchedLinks : existingLinks
+      );
+      const finalTrailer = sanitizeTrailer(fetchedTrailer || existingTrailer);
+
+      if (existing && (finalLinks.length > 0 || finalTrailer)) {
         const prevMeta =
           existing.metadata && typeof existing.metadata === 'object' ? existing.metadata : {};
-        const nextMeta = { ...prevMeta, watch_links: foundLinks };
+        const nextMeta = {
+          ...prevMeta,
+          ...(finalLinks.length > 0 ? { watch_links: finalLinks } : {}),
+          ...(finalTrailer ? { trailer: finalTrailer } : {}),
+        };
 
         const { data: updated } = await adminDb
           .from('global_catalog')
@@ -389,19 +423,21 @@ export default async function handler(req, res) {
         return sendJson(res, 200, {
           ok: true,
           item: updated || { ...existing, metadata: nextMeta },
-          watch_links: foundLinks,
+          watch_links: finalLinks,
+          trailer: finalTrailer,
         });
       }
 
       return sendJson(res, 200, {
         ok: true,
         item: existing || null,
-        watch_links: foundLinks,
+        watch_links: finalLinks,
+        trailer: finalTrailer,
       });
     } catch (err) {
       return sendJson(res, 500, {
         ok: false,
-        error: getErrorMessage(err, 'AUTO_WATCH_LINKS_FAILED'),
+        error: getErrorMessage(err, 'AUTO_MEDIA_FAILED'),
       });
     }
   }
@@ -437,7 +473,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // 1. Añadir títulos sugeridos por la IA al catálogo global (con portada + plataformas automáticas)
+  // 1. Añadir títulos sugeridos por la IA al catálogo global
   if (body.action === 'ensure_catalog') {
     try {
       const candidates = Array.isArray(body.items) ? body.items.slice(0, 6) : [];
@@ -464,10 +500,11 @@ export default async function handler(req, res) {
         }
 
         const year = normalizeYear(raw?.year);
-        const [matches, coverUrl, watchLinks] = await Promise.all([
+        const [matches, coverUrl, watchLinks, trailer] = await Promise.all([
           withTimeout(searchWikidata(title, category).catch(() => []), 3000, []),
           withTimeout(fetchPosterFallback(title, title, category).catch(() => null), 3500, null),
           findStreamingWatchLinks({ title, originalTitle: title, year, category }),
+          findTrailerMedia({ title, originalTitle: title, year, category }),
         ]);
 
         const externalId =
@@ -485,7 +522,10 @@ export default async function handler(req, res) {
           synopsis: cleanText(raw?.synopsis, 1500),
           genres: [],
           cover_url: coverUrl || null,
-          metadata: watchLinks.length > 0 ? { watch_links: watchLinks } : {},
+          metadata: {
+            ...(watchLinks.length > 0 ? { watch_links: watchLinks } : {}),
+            ...(trailer ? { trailer } : {}),
+          },
           created_by: auth.user.id,
         });
 
@@ -503,7 +543,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // 2. Editor completo de ficha y portada para administrador (update_item / set_cover)
+  // 2. Editor completo de ficha y portada para administrador
   if (body.action === 'update_item' || body.action === 'set_cover') {
     try {
       const { data: prof, error: profErr } = await auth.supabase
@@ -657,7 +697,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // 3. Guardado directo de resultados de TVMaze / iTunes (con búsqueda automática de plataformas)
+  // 3. Guardado directo de resultados de TVMaze / iTunes
   const source = cleanText(body.source, 40) || 'wikidata';
   const fallbackTitle = cleanText(body.title, 200);
   let externalId = cleanText(body.external_id, 160) || fallbackTitle;
@@ -673,11 +713,12 @@ export default async function handler(req, res) {
       const year = normalizeYear(body.year);
       const rawCover = cleanText(body.cover_url, 1500);
 
-      const [coverUrl, watchLinks] = await Promise.all([
+      const [coverUrl, watchLinks, trailer] = await Promise.all([
         rawCover && isSafeHttpUrl(rawCover)
           ? Promise.resolve(rawCover)
           : withTimeout(fetchPosterFallback(title, originalTitle, category), 3500, null),
         findStreamingWatchLinks({ title, originalTitle, year, category }),
+        findTrailerMedia({ title, originalTitle, year, category }),
       ]);
 
       const catalogItem = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, {
@@ -692,7 +733,10 @@ export default async function handler(req, res) {
         genres: Array.isArray(body.genres) ? body.genres.slice(0, 8) : [],
         cover_url: coverUrl || null,
         wiki_url: isSafeHttpUrl(body.wiki_url) ? body.wiki_url : null,
-        metadata: watchLinks.length > 0 ? { watch_links: watchLinks } : {},
+        metadata: {
+          ...(watchLinks.length > 0 ? { watch_links: watchLinks } : {}),
+          ...(trailer ? { trailer } : {}),
+        },
         created_by: auth.user.id,
       });
 
@@ -700,7 +744,7 @@ export default async function handler(req, res) {
       return sendJson(res, 200, { ok: true, item: catalogItem, room_item: roomItem });
     }
 
-    // 4. Resolución Wikidata / Wikipedia + búsqueda automática de plataformas
+    // 4. Resolución Wikidata / Wikipedia + búsqueda automática de plataformas y tráiler
     let wikidataQid = null;
     if (source !== 'wikipedia' && /^Q\d+$/i.test(externalId)) {
       wikidataQid = externalId.toUpperCase();
@@ -737,7 +781,7 @@ export default async function handler(req, res) {
       );
 
       const rawCover = cleanText(body.cover_url, 1500);
-      const [coverUrl, watchLinks] = await Promise.all([
+      const [coverUrl, watchLinks, trailer] = await Promise.all([
         (rawCover && isSafeHttpUrl(rawCover) ? rawCover : null) ||
         wikiFallback?.thumbnail ||
         wikiFallback?.original_image
@@ -748,6 +792,7 @@ export default async function handler(req, res) {
             )
           : withTimeout(fetchPosterFallback(fallbackTitle, originalTitle, category), 3500, null),
         findStreamingWatchLinks({ title: fallbackTitle, originalTitle, year, category }),
+        findTrailerMedia({ title: fallbackTitle, originalTitle, year, category }),
       ]);
 
       const safeExtId =
@@ -774,7 +819,10 @@ export default async function handler(req, res) {
           (isSafeHttpUrl(body.wiki_url) ? body.wiki_url : null) ||
           wikiFallback?.wiki_url ||
           null,
-        metadata: watchLinks.length > 0 ? { watch_links: watchLinks } : {},
+        metadata: {
+          ...(watchLinks.length > 0 ? { watch_links: watchLinks } : {}),
+          ...(trailer ? { trailer } : {}),
+        },
         created_by: auth.user.id,
       };
 
@@ -837,7 +885,7 @@ export default async function handler(req, res) {
     const rawBodyCover = cleanText(body.cover_url, 1500);
     const wdImage = extractFirstString(entity, 'P18');
 
-    const [coverUrl, watchLinks] = await Promise.all([
+    const [coverUrl, watchLinks, trailer] = await Promise.all([
       (rawBodyCover && isSafeHttpUrl(rawBodyCover) ? rawBodyCover : null) ||
       wikiSummary?.thumbnail ||
       wikiSummary?.original_image ||
@@ -850,6 +898,13 @@ export default async function handler(req, res) {
           )
         : withTimeout(fetchPosterFallback(title, originalTitle, category), 3500, null),
       findStreamingWatchLinks({
+        title,
+        originalTitle,
+        year,
+        category,
+        wikidataEntity: entity,
+      }),
+      findTrailerMedia({
         title,
         originalTitle,
         year,
@@ -888,6 +943,7 @@ export default async function handler(req, res) {
         directors,
         resolved_from: source,
         ...(watchLinks.length > 0 ? { watch_links: watchLinks } : {}),
+        ...(trailer ? { trailer } : {}),
       },
       created_by: auth.user.id,
     };
@@ -910,6 +966,7 @@ export default async function handler(req, res) {
       const existingWatchLinks = sanitizeWatchLinks(prevMeta.watch_links);
       const mergedWatchLinks =
         existingWatchLinks.length > 0 ? existingWatchLinks : watchLinks;
+      const mergedTrailer = sanitizeTrailer(prevMeta.trailer) || trailer;
 
       const { data: updated } = await adminDb
         .from('global_catalog')
@@ -923,6 +980,7 @@ export default async function handler(req, res) {
           metadata: {
             ...prevMeta,
             ...(mergedWatchLinks.length > 0 ? { watch_links: mergedWatchLinks } : {}),
+            ...(mergedTrailer ? { trailer: mergedTrailer } : {}),
           },
         })
         .eq('id', existingCatalog.id)
