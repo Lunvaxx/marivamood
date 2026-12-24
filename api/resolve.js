@@ -9,6 +9,8 @@ const WIKIPEDIA_EN_API = 'https://en.wikipedia.org/w/api.php';
 const TVMAZE_SINGLE_SEARCH = 'https://api.tvmaze.com/singlesearch/shows';
 const COMMONS_FILE_PATH = 'https://commons.wikimedia.org/wiki/Special:FilePath/';
 const USER_AGENT = 'MarivaMood/1.0 (https://marivamood.vercel.app; contact@marivamood.vercel.app)';
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const MOVIE_QIDS = new Set([
   'Q11424', 'Q24862', 'Q93204', 'Q202866', 'Q130232', 'Q29168811', 'Q229390', 'Q506240',
@@ -17,6 +19,59 @@ const MOVIE_QIDS = new Set([
 const SERIES_QIDS = new Set([
   'Q5398426', 'Q15416', 'Q1259759', 'Q581714', 'Q63952888', 'Q217178', 'Q526877',
 ]);
+
+const ALLOWED_STREAMING_PLATFORMS = new Map([
+  ['netflix', 'Netflix'],
+  ['prime video', 'Prime Video'],
+  ['amazon prime video', 'Prime Video'],
+  ['amazon video', 'Prime Video'],
+  ['disney+', 'Disney+'],
+  ['disney plus', 'Disney+'],
+  ['max', 'Max'],
+  ['hbo max', 'Max'],
+  ['hbo', 'Max'],
+  ['movistar+', 'Movistar+'],
+  ['movistar plus+', 'Movistar+'],
+  ['movistar plus', 'Movistar+'],
+  ['apple tv+', 'Apple TV+'],
+  ['apple tv plus', 'Apple TV+'],
+  ['apple tv', 'Apple TV+'],
+  ['skyshowtime', 'SkyShowtime'],
+  ['filmin', 'Filmin'],
+  ['crunchyroll', 'Crunchyroll'],
+  ['rakuten tv', 'Rakuten TV'],
+  ['atresplayer', 'Atresplayer'],
+  ['rtve play', 'RTVE Play'],
+  ['pluto tv', 'Pluto TV'],
+  ['mitele', 'Mitele'],
+  ['youtube', 'YouTube'],
+]);
+
+const TRAILER_STOPWORDS = new Set([
+  'el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas', 'de', 'del', 'y', 'o',
+  'en', 'a', 'al', 'por', 'para', 'con', 'sin', 'sobre', 'the', 'of', 'and',
+  'in', 'on', 'at', 'to', 'for', 'with', 'a', 'an', 'pelicula', 'movie', 'film',
+  'serie', 'series', 'temporada', 'season', 'oficial', 'official', 'trailer',
+  'teaser', 'avance', 'hd', '4k', '1080p', 'castellano', 'espanol', 'español',
+  'subtitulado', 'latino', 'vose', 'espana', 'españa', 'spain',
+]);
+
+const NEGATIVE_TRAILER_PHRASES = [
+  'fan made', 'fanmade', 'concept trailer', 'trailer concept', 'parody', 'parodia',
+  'reaction', 'reaccion', 'review', 'resena', 'reseña', 'resumen', 'explicacion',
+  'ending explained', 'final explicado', 'escena', 'scene', 'clip', 'ost',
+  'soundtrack', 'banda sonora', 'cancion', 'song', 'gameplay', 'walkthrough',
+  'behind the scenes', 'detras de camaras', 'making of', 'entrevista', 'interview',
+  'honest trailer', 'pitch meeting', 'tiktok', 'shorts',
+];
+
+const SEQUEL_GUARD_PHRASES = [
+  'beyond the spider', 'mas alla del spider', 'no way home', 'far from home',
+  'homecoming', 'into the spider', 'nuevo universo', 'brand new day',
+  'part 2', 'parte 2', 'part ii', 'parte ii', 'part 3', 'parte 3',
+  'capitulo 2', 'chapter 2', 'temporada 2', 'season 2', 'temporada 3', 'season 3',
+  'temporada 4', 'season 4', 'temporada 5', 'season 5', 'remake', 'live action',
+];
 
 function sendJson(res, status, payload) {
   return res.status(status).json(payload);
@@ -36,6 +91,356 @@ function cleanText(value, maxLen = 2000) {
   const trimmed = value.replace(/\s+/g, ' ').trim();
   if (!trimmed) return null;
   return trimmed.slice(0, maxLen);
+}
+
+function normalizeSearchPhrase(value) {
+  return String(value || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function extractDistinctiveTokens(value) {
+  return normalizeSearchPhrase(value)
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2 && !TRAILER_STOPWORDS.has(tok));
+}
+
+function extractSubtitleTokens(value) {
+  const raw = String(value || '');
+  const parts = raw.split(/[:\-–—]/);
+  if (parts.length < 2) return [];
+  return extractDistinctiveTokens(parts.slice(1).join(' '));
+}
+
+function parseDurationSeconds(simpleText) {
+  if (!simpleText || typeof simpleText !== 'string') return null;
+  const parts = simpleText.trim().split(':').map((n) => Number(n));
+  if (parts.some((n) => !Number.isFinite(n))) return null;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return null;
+}
+
+function scoreTrailerCandidate({
+  videoTitle,
+  channelName = '',
+  durationSec = null,
+  title,
+  originalTitle,
+  year,
+  category,
+}) {
+  const normVideo = normalizeSearchPhrase(videoTitle);
+  const normChannel = normalizeSearchPhrase(channelName);
+  const normTargetEs = normalizeSearchPhrase(title);
+  const normTargetEn = normalizeSearchPhrase(originalTitle || title);
+  const combinedTargetNorm = `${normTargetEs} ${normTargetEn}`;
+
+  if (!normVideo) return -1;
+
+  for (const bad of NEGATIVE_TRAILER_PHRASES) {
+    if (!combinedTargetNorm.includes(bad) && normVideo.includes(bad)) {
+      return -1;
+    }
+  }
+
+  for (const seq of SEQUEL_GUARD_PHRASES) {
+    if (!combinedTargetNorm.includes(seq) && normVideo.includes(seq)) {
+      return -1;
+    }
+  }
+
+  const targetNums = new Set(combinedTargetNorm.match(/\b[2-9]\b/g) || []);
+  const videoNums = normVideo.match(/\b[2-9]\b/g) || [];
+  for (const num of videoNums) {
+    if (!targetNums.has(num) && String(year || '') !== num) {
+      return -1;
+    }
+  }
+
+  const esTokens = extractDistinctiveTokens(title);
+  const enTokens = extractDistinctiveTokens(originalTitle || title);
+  const esSubTokens = extractSubtitleTokens(title);
+  const enSubTokens = extractSubtitleTokens(originalTitle || title);
+
+  const countMatches = (tokens) =>
+    tokens.filter((t) => new RegExp(`\\b${t}\\b`).test(normVideo)).length;
+
+  const esRatio = esTokens.length > 0 ? countMatches(esTokens) / esTokens.length : 0;
+  const enRatio = enTokens.length > 0 ? countMatches(enTokens) / enTokens.length : 0;
+  const bestRatio = Math.max(esRatio, enRatio);
+
+  if (bestRatio < 0.75) {
+    return -1;
+  }
+
+  if (esSubTokens.length > 0 || enSubTokens.length > 0) {
+    const subMatched =
+      countMatches(esSubTokens) > 0 || countMatches(enSubTokens) > 0;
+    if (!subMatched) {
+      return -1;
+    }
+  }
+
+  let score = Math.round(bestRatio * 100);
+
+  if (normVideo.includes('castellano')) score += 55;
+  if (normVideo.includes('espanol') && !normVideo.includes('latino')) score += 30;
+  if (normVideo.includes('latino')) score -= 35;
+  if (normVideo.includes('subtitulado') || normVideo.includes('vose')) score -= 20;
+
+  if (
+    normChannel.includes('espana') ||
+    normChannel.includes('spain') ||
+    normChannel.includes('sensacine') ||
+    normChannel.includes('trailers in spanish')
+  ) {
+    score += 40;
+  }
+
+  if (normVideo.includes('trailer')) score += 25;
+  if (normVideo.includes('oficial') || normVideo.includes('official')) score += 15;
+  if (year && normVideo.includes(String(year))) score += 12;
+  if (
+    category === 'series' &&
+    (normVideo.includes('serie') ||
+      normVideo.includes('temporada 1') ||
+      normVideo.includes('season 1'))
+  ) {
+    score += 10;
+  }
+
+  if (normVideo.includes('teaser')) score -= 18;
+
+  if (typeof durationSec === 'number') {
+    if (durationSec < 25 || durationSec > 320) {
+      score -= 60;
+    } else if (durationSec >= 55 && durationSec <= 210) {
+      score += 12;
+    }
+  }
+
+  return score;
+}
+
+function extractYtInitialDataJson(html) {
+  const marker = 'var ytInitialData =';
+  const idx = html.indexOf(marker);
+  if (idx === -1) return null;
+  const start = html.indexOf('{', idx + marker.length);
+  if (start === -1) return null;
+
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+
+  for (let i = start; i < html.length; i += 1) {
+    const ch = html[i];
+    if (inString) {
+      if (escape) {
+        escape = false;
+      } else if (ch === '\\') {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          return JSON.parse(html.slice(start, i + 1));
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function collectYoutubeVideoRenderers(node, out = []) {
+  if (!node || typeof node !== 'object' || out.length >= 25) return out;
+  if (Array.isArray(node)) {
+    for (const item of node) collectYoutubeVideoRenderers(item, out);
+    return out;
+  }
+  if (node.videoRenderer && typeof node.videoRenderer === 'object') {
+    const vr = node.videoRenderer;
+    const videoId = typeof vr.videoId === 'string' ? vr.videoId : null;
+    const videoTitle =
+      vr.title?.runs?.map((r) => r.text).join('') ||
+      vr.title?.simpleText ||
+      '';
+    const channelName =
+      vr.ownerText?.runs?.map((r) => r.text).join('') ||
+      vr.longBylineText?.runs?.map((r) => r.text).join('') ||
+      '';
+    const durationText = vr.lengthText?.simpleText || '';
+    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId) && videoTitle) {
+      out.push({
+        videoId,
+        videoTitle,
+        channelName,
+        durationSec: parseDurationSeconds(durationText),
+      });
+    }
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') {
+      collectYoutubeVideoRenderers(val, out);
+    }
+  }
+  return out;
+}
+
+async function searchYoutubeCandidates(query) {
+  try {
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=es&gl=ES`;
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': BROWSER_UA,
+        'Accept-Language': 'es-ES,es;q=0.9',
+        Accept: 'text/html',
+      },
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const initialData = extractYtInitialDataJson(html);
+    if (!initialData) return [];
+    return collectYoutubeVideoRenderers(initialData, []);
+  } catch {
+    return [];
+  }
+}
+
+async function verifyYoutubeEmbeddable(videoId) {
+  try {
+    const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(
+      `https://www.youtube.com/watch?v=${videoId}`
+    )}&format=json`;
+    const res = await fetch(oembedUrl, {
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      title: cleanText(data?.title, 300) || '',
+      author: cleanText(data?.author_name, 150) || '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function findSpanishMatchedTrailer({
+  title,
+  originalTitle,
+  year,
+  category,
+  wikidataEntity = null,
+}) {
+  const queries = [
+    `"${title}" trailer oficial castellano`,
+    `${title}${year ? ` ${year}` : ''} trailer castellano`,
+  ];
+  if (originalTitle && normalizeSearchPhrase(originalTitle) !== normalizeSearchPhrase(title)) {
+    queries.push(`"${originalTitle}" trailer castellano`);
+  }
+
+  const batches = await Promise.all(
+    queries.map((q) => withTimeout(searchYoutubeCandidates(q), 3500, []))
+  );
+
+  const byId = new Map();
+  for (const list of batches) {
+    for (const item of list) {
+      if (!byId.has(item.videoId)) {
+        byId.set(item.videoId, item);
+      }
+    }
+  }
+
+  const ranked = Array.from(byId.values())
+    .map((cand) => ({
+      ...cand,
+      score: scoreTrailerCandidate({
+        videoTitle: cand.videoTitle,
+        channelName: cand.channelName,
+        durationSec: cand.durationSec,
+        title,
+        originalTitle,
+        year,
+        category,
+      }),
+    }))
+    .filter((cand) => cand.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  for (const candidate of ranked.slice(0, 4)) {
+    const oembed = await withTimeout(verifyYoutubeEmbeddable(candidate.videoId), 2200, null);
+    if (!oembed) continue;
+    const verifiedScore = scoreTrailerCandidate({
+      videoTitle: oembed.title || candidate.videoTitle,
+      channelName: oembed.author || candidate.channelName,
+      durationSec: candidate.durationSec,
+      title,
+      originalTitle,
+      year,
+      category,
+    });
+    if (verifiedScore > 0) {
+      return {
+        url: `https://www.youtube-nocookie.com/embed/${candidate.videoId}`,
+        type: 'youtube',
+        v: 2,
+      };
+    }
+  }
+
+  const fallback = await withTimeout(
+    findTrailerMedia({ title, originalTitle, year, category, wikidataEntity }).catch(() => null),
+    3000,
+    null
+  );
+
+  if (fallback?.url) {
+    const idMatch = String(fallback.url).match(
+      /(?:youtube(?:-nocookie)?\.com\/(?:embed\/|watch\?v=)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+    );
+    if (idMatch) {
+      const oembed = await withTimeout(verifyYoutubeEmbeddable(idMatch[1]), 2200, null);
+      if (
+        oembed &&
+        scoreTrailerCandidate({
+          videoTitle: oembed.title,
+          channelName: oembed.author,
+          title,
+          originalTitle,
+          year,
+          category,
+        }) > 0
+      ) {
+        return {
+          url: `https://www.youtube-nocookie.com/embed/${idMatch[1]}`,
+          type: 'youtube',
+          v: 2,
+        };
+      }
+    } else if (fallback.type === 'video' && isSafeHttpUrl(fallback.url)) {
+      return { url: fallback.url, type: 'video', v: 2 };
+    }
+  }
+
+  return null;
 }
 
 function sanitizeAiFallbackSynopsis(rawText) {
@@ -77,15 +482,21 @@ function normalizePositiveInt(value) {
 
 function sanitizeWatchLinks(rawLinks) {
   if (!Array.isArray(rawLinks)) return [];
-  return rawLinks
-    .map((entry) => {
-      const platform = cleanText(entry?.platform, 60);
-      const url = cleanText(entry?.url, 1200);
-      if (!platform || !url || !isSafeHttpUrl(url)) return null;
-      return { platform, url };
-    })
-    .filter(Boolean)
-    .slice(0, 12);
+  const seen = new Set();
+  const result = [];
+  for (const entry of rawLinks) {
+    const rawPlatform = cleanText(entry?.platform, 60);
+    const url = cleanText(entry?.url, 1200);
+    if (!rawPlatform || !url || !isSafeHttpUrl(url)) continue;
+    const normalized = ALLOWED_STREAMING_PLATFORMS.get(rawPlatform.toLowerCase());
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ platform: normalized, url });
+    if (result.length >= 8) break;
+  }
+  return result;
 }
 
 function sanitizeTrailer(rawTrailer) {
@@ -93,7 +504,8 @@ function sanitizeTrailer(rawTrailer) {
   const url = cleanText(rawTrailer.url, 1200);
   if (!url || !isSafeHttpUrl(url)) return null;
   const type = rawTrailer.type === 'video' ? 'video' : 'youtube';
-  return { url, type };
+  const v = Number(rawTrailer.v) || 1;
+  return { url, type, v };
 }
 
 function withTimeout(promise, ms, fallback = null) {
@@ -436,7 +848,7 @@ export default async function handler(req, res) {
   const body = req.body || {};
   const adminDb = getSupabaseAdmin();
 
-  // 0. Buscar y guardar automáticamente plataformas + tráiler pequeño
+  // 0. Buscar y guardar automáticamente plataformas habituales + tráiler oficial en castellano
   if (body.action === 'auto_media' || body.action === 'auto_watch_links') {
     try {
       const catalogId = cleanText(body.catalog_id, 80);
@@ -451,9 +863,10 @@ export default async function handler(req, res) {
       const existing = await findCatalogRow(adminDb, { catalogId, externalId, title });
       const existingLinks = sanitizeWatchLinks(existing?.metadata?.watch_links);
       const existingTrailer = sanitizeTrailer(existing?.metadata?.trailer);
+      const hasVerifiedTrailer = Boolean(existingTrailer && existingTrailer.v >= 2);
 
       const shouldFetchLinks = force || existingLinks.length === 0;
-      const shouldFetchTrailer = needTrailer && (force || !existingTrailer);
+      const shouldFetchTrailer = needTrailer && (force || !hasVerifiedTrailer);
 
       if (!shouldFetchLinks && !shouldFetchTrailer) {
         return sendJson(res, 200, {
@@ -483,7 +896,7 @@ export default async function handler(req, res) {
             })
           : Promise.resolve(existingLinks),
         shouldFetchTrailer
-          ? findTrailerMedia({
+          ? findSpanishMatchedTrailer({
               title: searchTitle,
               originalTitle: searchOriginal,
               year: searchYear,
@@ -633,7 +1046,7 @@ export default async function handler(req, res) {
         const genreIds = entity ? extractEntityIds(entity, 'P136').slice(0, 6) : [];
         const directorIds = entity ? extractEntityIds(entity, 'P57').slice(0, 4) : [];
 
-        const [relatedEntities, wikiSummary, tvMazeSynopsis, watchLinks, trailer] =
+        const [relatedEntities, wikiSummary, tvMazeSynopsis, rawWatchLinks, trailer] =
           await Promise.all([
             genreIds.length + directorIds.length > 0
               ? withTimeout(
@@ -651,7 +1064,7 @@ export default async function handler(req, res) {
               category,
               wikidataEntity: entity,
             }),
-            findTrailerMedia({
+            findSpanishMatchedTrailer({
               title,
               originalTitle,
               year,
@@ -659,6 +1072,8 @@ export default async function handler(req, res) {
               wikidataEntity: entity,
             }),
           ]);
+
+        const watchLinks = sanitizeWatchLinks(rawWatchLinks);
 
         const genres = genreIds
           .map(
@@ -888,6 +1303,74 @@ export default async function handler(req, res) {
     }
   }
 
+  // 2b. Eliminar título del catálogo global (solo administrador)
+  if (body.action === 'delete_item') {
+    try {
+      const { data: prof, error: profErr } = await auth.supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', auth.user.id)
+        .maybeSingle();
+
+      if (profErr) {
+        return sendJson(res, 500, {
+          ok: false,
+          error: getErrorMessage(profErr, 'PROFILE_CHECK_FAILED'),
+        });
+      }
+      if (prof?.role !== 'admin') {
+        return sendJson(res, 403, { ok: false, error: 'ADMIN_ONLY' });
+      }
+
+      const catalogId = cleanText(body.catalog_id, 80);
+      const externalId = cleanText(body.external_id, 150);
+      const title = cleanText(body.title, 200);
+
+      if (!catalogId && !externalId && !title) {
+        return sendJson(res, 400, { ok: false, error: 'TITLE_OR_ID_REQUIRED' });
+      }
+
+      const existing = await findCatalogRow(adminDb, {
+        catalogId,
+        externalId,
+        title,
+      });
+
+      if (!existing) {
+        return sendJson(res, 200, {
+          ok: true,
+          deleted_id: catalogId || null,
+          not_in_db: true,
+        });
+      }
+
+      await adminDb
+        .from('room_items')
+        .update({ catalog_id: null })
+        .eq('catalog_id', existing.id);
+
+      const { error: deleteErr } = await adminDb
+        .from('global_catalog')
+        .delete()
+        .eq('id', existing.id);
+
+      if (deleteErr) {
+        throw deleteErr;
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        deleted_id: existing.id,
+        deleted_title: existing.title,
+      });
+    } catch (err) {
+      return sendJson(res, 500, {
+        ok: false,
+        error: getErrorMessage(err, 'DELETE_ITEM_FAILED'),
+      });
+    }
+  }
+
   // 3. Guardado directo de resultados de TVMaze / iTunes
   const source = cleanText(body.source, 40) || 'wikidata';
   const fallbackTitle = cleanText(body.title, 200);
@@ -904,13 +1387,15 @@ export default async function handler(req, res) {
       const year = normalizeYear(body.year);
       const rawCover = cleanText(body.cover_url, 1500);
 
-      const [coverUrl, watchLinks, trailer] = await Promise.all([
+      const [coverUrl, rawWatchLinks, trailer] = await Promise.all([
         rawCover && isSafeHttpUrl(rawCover)
           ? Promise.resolve(rawCover)
           : withTimeout(fetchPosterFallback(title, originalTitle, category), 3500, null),
         findStreamingWatchLinks({ title, originalTitle, year, category }),
-        findTrailerMedia({ title, originalTitle, year, category }),
+        findSpanishMatchedTrailer({ title, originalTitle, year, category }),
       ]);
+
+      const watchLinks = sanitizeWatchLinks(rawWatchLinks);
 
       const catalogItem = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, {
         source,
@@ -972,7 +1457,7 @@ export default async function handler(req, res) {
       );
 
       const rawCover = cleanText(body.cover_url, 1500);
-      const [coverUrl, watchLinks, trailer] = await Promise.all([
+      const [coverUrl, rawWatchLinks, trailer] = await Promise.all([
         (rawCover && isSafeHttpUrl(rawCover) ? rawCover : null) ||
         wikiFallback?.thumbnail ||
         wikiFallback?.original_image
@@ -983,8 +1468,10 @@ export default async function handler(req, res) {
             )
           : withTimeout(fetchPosterFallback(fallbackTitle, originalTitle, category), 3500, null),
         findStreamingWatchLinks({ title: fallbackTitle, originalTitle, year, category }),
-        findTrailerMedia({ title: fallbackTitle, originalTitle, year, category }),
+        findSpanishMatchedTrailer({ title: fallbackTitle, originalTitle, year, category }),
       ]);
+
+      const watchLinks = sanitizeWatchLinks(rawWatchLinks);
 
       const safeExtId =
         wikidataQid ||
@@ -1080,7 +1567,7 @@ export default async function handler(req, res) {
     const rawBodyCover = cleanText(body.cover_url, 1500);
     const wdImage = extractFirstString(entity, 'P18');
 
-    const [coverUrl, watchLinks, trailer] = await Promise.all([
+    const [coverUrl, rawWatchLinks, trailer] = await Promise.all([
       (rawBodyCover && isSafeHttpUrl(rawBodyCover) ? rawBodyCover : null) ||
       wikiSummary?.thumbnail ||
       wikiSummary?.original_image ||
@@ -1099,7 +1586,7 @@ export default async function handler(req, res) {
         category,
         wikidataEntity: entity,
       }),
-      findTrailerMedia({
+      findSpanishMatchedTrailer({
         title,
         originalTitle,
         year,
@@ -1107,6 +1594,8 @@ export default async function handler(req, res) {
         wikidataEntity: entity,
       }),
     ]);
+
+    const watchLinks = sanitizeWatchLinks(rawWatchLinks);
 
     const synopsis =
       cleanText(body.synopsis, 2000) ||
@@ -1161,7 +1650,9 @@ export default async function handler(req, res) {
       const existingWatchLinks = sanitizeWatchLinks(prevMeta.watch_links);
       const mergedWatchLinks =
         existingWatchLinks.length > 0 ? existingWatchLinks : watchLinks;
-      const mergedTrailer = sanitizeTrailer(prevMeta.trailer) || trailer;
+      const existingTrailer = sanitizeTrailer(prevMeta.trailer);
+      const mergedTrailer =
+        (existingTrailer && existingTrailer.v >= 2 ? existingTrailer : null) || trailer;
 
       const { data: updated } = await adminDb
         .from('global_catalog')

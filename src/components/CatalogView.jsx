@@ -5,6 +5,7 @@ import { getSafeHref } from '../lib/categories.js';
 import { supabase } from '../lib/supabase.js';
 
 const POSTER_CACHE_KEY = 'marivamood_poster_cache_v4';
+const HIDDEN_STARTERS_KEY = 'marivamood_hidden_starters_v1';
 const ITEMS_PER_PAGE = 60;
 
 const STREAMING_PLATFORMS = [
@@ -20,9 +21,44 @@ const STREAMING_PLATFORMS = [
   'Rakuten TV',
   'Atresplayer',
   'RTVE Play',
+  'Pluto TV',
+  'Mitele',
   'YouTube',
   'Otra plataforma',
 ];
+
+const PLATFORM_ALIASES = new Map([
+  ['netflix', 'Netflix'],
+  ['prime video', 'Prime Video'],
+  ['amazon prime video', 'Prime Video'],
+  ['amazon video', 'Prime Video'],
+  ['disney+', 'Disney+'],
+  ['disney plus', 'Disney+'],
+  ['max', 'Max'],
+  ['hbo max', 'Max'],
+  ['hbo', 'Max'],
+  ['movistar+', 'Movistar+'],
+  ['movistar plus+', 'Movistar+'],
+  ['movistar plus', 'Movistar+'],
+  ['apple tv+', 'Apple TV+'],
+  ['apple tv plus', 'Apple TV+'],
+  ['apple tv', 'Apple TV+'],
+  ['skyshowtime', 'SkyShowtime'],
+  ['filmin', 'Filmin'],
+  ['crunchyroll', 'Crunchyroll'],
+  ['rakuten tv', 'Rakuten TV'],
+  ['atresplayer', 'Atresplayer'],
+  ['rtve play', 'RTVE Play'],
+  ['pluto tv', 'Pluto TV'],
+  ['mitele', 'Mitele'],
+  ['youtube', 'YouTube'],
+]);
+
+function normalizeStreamingPlatform(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return null;
+  return PLATFORM_ALIASES.get(clean.toLowerCase()) || null;
+}
 
 const FEATURED_STARTERS = [
   {
@@ -227,6 +263,10 @@ function normalizeTitleKey(title) {
     .trim();
 }
 
+function getMediaCacheKey(item) {
+  return `${item?.category === 'series' ? 'series' : 'movie'}:${normalizeTitleKey(item?.title)}`;
+}
+
 function getWeeklySeed() {
   const mondayEpoch = Date.UTC(2024, 0, 1);
   const msPerWeek = 7 * 24 * 60 * 60 * 1000;
@@ -255,23 +295,39 @@ function seededShuffle(items, seed) {
   return scored.map((entry) => entry.item);
 }
 
-function getItemWatchLinks(item) {
-  const raw = Array.isArray(item?.watch_links)
-    ? item.watch_links
-    : Array.isArray(item?.metadata?.watch_links)
-      ? item.metadata.watch_links
-      : [];
-  return raw.filter((entry) => entry?.platform && getSafeHref(entry?.url));
+function getItemWatchLinks(item, cachedMedia = null) {
+  const raw =
+    Array.isArray(cachedMedia?.watch_links) && cachedMedia.watch_links.length > 0
+      ? cachedMedia.watch_links
+      : Array.isArray(item?.watch_links)
+        ? item.watch_links
+        : Array.isArray(item?.metadata?.watch_links)
+          ? item.metadata.watch_links
+          : [];
+
+  const seen = new Set();
+  const result = [];
+  for (const entry of raw) {
+    const normalizedPlatform = normalizeStreamingPlatform(entry?.platform);
+    const safeUrl = getSafeHref(entry?.url);
+    if (!normalizedPlatform || !safeUrl) continue;
+    const key = normalizedPlatform.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push({ platform: normalizedPlatform, url: safeUrl });
+  }
+  return result;
 }
 
-function getItemTrailer(item) {
-  const raw = item?.trailer || item?.metadata?.trailer || null;
+function getItemTrailer(item, cachedMedia = null) {
+  const raw = cachedMedia?.trailer || item?.trailer || item?.metadata?.trailer || null;
   if (!raw || typeof raw !== 'object') return null;
   const safeUrl = getSafeHref(raw.url);
   if (!safeUrl) return null;
   return {
     url: safeUrl,
     type: raw.type === 'video' ? 'video' : 'youtube',
+    v: Number(raw.v) || 1,
   };
 }
 
@@ -312,6 +368,7 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
   const ytPlayerRef = useRef(null);
   const videoRef = useRef(null);
   const revealTimerRef = useRef(null);
+  const kickTimerRef = useRef(null);
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -325,20 +382,34 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
       clearTimeout(revealTimerRef.current);
       revealTimerRef.current = null;
     }
+    if (kickTimerRef.current) {
+      clearTimeout(kickTimerRef.current);
+      kickTimerRef.current = null;
+    }
 
     if (!youtubeId) return undefined;
 
     let cancelled = false;
     let playerInstance = null;
 
+    const scheduleVeilReveal = () => {
+      if (revealTimerRef.current) return;
+      revealTimerRef.current = setTimeout(() => {
+        if (!cancelled) setIsPlaying(true);
+      }, 3200);
+    };
+
     loadYoutubeIframeApi().then((YT) => {
       if (cancelled || !YT || !hostRef.current) return;
 
       hostRef.current.innerHTML = '';
       const targetEl = document.createElement('div');
+      targetEl.id = `yt-ambient-${youtubeId}-${Math.random().toString(36).slice(2, 8)}`;
       hostRef.current.appendChild(targetEl);
 
       playerInstance = new YT.Player(targetEl, {
+        width: '100%',
+        height: '100%',
         videoId: youtubeId,
         host: 'https://www.youtube-nocookie.com',
         playerVars: {
@@ -353,6 +424,7 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
           rel: 0,
           loop: 1,
           playlist: youtubeId,
+          origin: window.location.origin,
         },
         events: {
           onReady: (event) => {
@@ -363,15 +435,25 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
             } catch {
               // Ignorar
             }
+            kickTimerRef.current = setTimeout(() => {
+              if (cancelled || !ytPlayerRef.current) return;
+              try {
+                const state = ytPlayerRef.current.getPlayerState?.();
+                if (state !== YT.PlayerState.PLAYING) {
+                  ytPlayerRef.current.mute();
+                  ytPlayerRef.current.playVideo();
+                } else {
+                  scheduleVeilReveal();
+                }
+              } catch {
+                // Ignorar
+              }
+            }, 600);
           },
           onStateChange: (event) => {
             if (cancelled) return;
             if (event.data === YT.PlayerState.PLAYING) {
-              if (!revealTimerRef.current) {
-                revealTimerRef.current = setTimeout(() => {
-                  if (!cancelled) setIsPlaying(true);
-                }, 1850);
-              }
+              scheduleVeilReveal();
             } else if (event.data === YT.PlayerState.ENDED) {
               try {
                 event.target.seekTo(0);
@@ -397,6 +479,10 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
       if (revealTimerRef.current) {
         clearTimeout(revealTimerRef.current);
         revealTimerRef.current = null;
+      }
+      if (kickTimerRef.current) {
+        clearTimeout(kickTimerRef.current);
+        kickTimerRef.current = null;
       }
       if (playerInstance && typeof playerInstance.destroy === 'function') {
         try {
@@ -485,43 +571,37 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
         title={isMuted ? 'Activar sonido' : 'Silenciar'}
       >
         {isMuted ? (
-          <>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M11 5L6 9H3V15H6L11 19V5Z"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M22 9L16 15M16 9L22 15"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-              />
-            </svg>
-            <span>Activar sonido</span>
-          </>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M11 5L6 9H3V15H6L11 19V5Z"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M22 9L16 15M16 9L22 15"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+          </svg>
         ) : (
-          <>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M11 5L6 9H3V15H6L11 19V5Z"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M15.5 8.5C16.8 9.8 16.8 14.2 15.5 15.5M18.5 6C21 8.5 21 15.5 18.5 18"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-              />
-            </svg>
-            <span>Silenciar</span>
-          </>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path
+              d="M11 5L6 9H3V15H6L11 19V5Z"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M15.5 8.5C16.8 9.8 16.8 14.2 15.5 15.5M18.5 6C21 8.5 21 15.5 18.5 18"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+          </svg>
         )}
       </button>
     </div>
@@ -561,6 +641,24 @@ function writePosterCache(cache) {
   }
 }
 
+function readHiddenStarters() {
+  try {
+    const raw = localStorage.getItem(HIDDEN_STARTERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeHiddenStarters(setVal) {
+  try {
+    localStorage.setItem(HIDDEN_STARTERS_KEY, JSON.stringify([...setVal]));
+  } catch {
+    // Ignorar
+  }
+}
+
 async function authedApiFetch(path, options) {
   try {
     return await apiFetch(path, options);
@@ -589,6 +687,8 @@ export default function CatalogView({
 }) {
   const catalogTopRef = useRef(null);
   const [catalogItems, setCatalogItems] = useState([]);
+  const [hiddenStarterKeys, setHiddenStarterKeys] = useState(() => readHiddenStarters());
+  const [mediaCache, setMediaCache] = useState({});
   const [recentlyAddedTitles, setRecentlyAddedTitles] = useState(() => new Set());
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [posterMap, setPosterMap] = useState(() => readPosterCache());
@@ -607,11 +707,15 @@ export default function CatalogView({
   const [busyKey, setBusyKey] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
+  const [detailOpenNonce, setDetailOpenNonce] = useState(0);
   const [findingDetailMedia, setFindingDetailMedia] = useState(false);
   const [trailerFailed, setTrailerFailed] = useState(false);
+  const [confirmDeleteDetail, setConfirmDeleteDetail] = useState(false);
+  const [deletingItem, setDeletingItem] = useState(false);
 
   // Estado del editor completo de ficha (Admin)
   const [editorItem, setEditorItem] = useState(null);
+  const [confirmDeleteEditor, setConfirmDeleteEditor] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editOriginalTitle, setEditOriginalTitle] = useState('');
   const [editCategory, setEditCategory] = useState('movie');
@@ -646,30 +750,48 @@ export default function CatalogView({
 
   function openDetailModal(item) {
     setTrailerFailed(false);
-    setSelectedDetail(item);
+    setConfirmDeleteDetail(false);
+    setDetailOpenNonce((n) => n + 1);
+    const cached = mediaCache[getMediaCacheKey(item)] || null;
+    if (cached) {
+      setSelectedDetail({
+        ...item,
+        watch_links: cached.watch_links?.length ? cached.watch_links : item.watch_links,
+        trailer: cached.trailer || item.trailer,
+        metadata: {
+          ...(item.metadata || {}),
+          ...(cached.watch_links?.length ? { watch_links: cached.watch_links } : {}),
+          ...(cached.trailer ? { trailer: cached.trailer } : {}),
+        },
+      });
+    } else {
+      setSelectedDetail(item);
+    }
   }
 
-  // Busca automáticamente tráiler y plataformas al abrir una ficha que aún no los tenga
+  // Busca automáticamente tráiler en castellano y plataformas al abrir una ficha
   useEffect(() => {
     if (!selectedDetail) {
       setFindingDetailMedia(false);
       return undefined;
     }
 
-    const existingLinks = getItemWatchLinks(selectedDetail);
-    const existingTrailer = getItemTrailer(selectedDetail);
-    if (existingLinks.length > 0 && existingTrailer) {
+    const mKey = getMediaCacheKey(selectedDetail);
+    const cached = mediaCache[mKey] || null;
+    const existingLinks = getItemWatchLinks(selectedDetail, cached);
+    const existingTrailer = getItemTrailer(selectedDetail, cached);
+    const hasVerifiedTrailer = Boolean(existingTrailer && existingTrailer.v >= 2);
+
+    if (existingLinks.length > 0 && hasVerifiedTrailer) {
       setFindingDetailMedia(false);
       return undefined;
     }
 
-    const mediaKey = selectedDetail.id
-      ? `id:${selectedDetail.id}`
-      : `title:${normalizeTitleKey(selectedDetail.title)}`;
-    if (attemptedMediaKeys.current.has(mediaKey)) {
+    if (attemptedMediaKeys.current.has(mKey)) {
+      setFindingDetailMedia(false);
       return undefined;
     }
-    attemptedMediaKeys.current.add(mediaKey);
+    attemptedMediaKeys.current.add(mKey);
 
     let cancelled = false;
     setFindingDetailMedia(true);
@@ -688,23 +810,31 @@ export default function CatalogView({
     })
       .then((res) => {
         if (cancelled) return;
-        const links = Array.isArray(res?.watch_links) ? res.watch_links : [];
+        const cleanLinks = getItemWatchLinks({ watch_links: res?.watch_links || [] });
         const trailer = res?.trailer || null;
         const updatedItem = res?.item || null;
 
-        if (links.length > 0 || trailer) {
+        if (cleanLinks.length > 0 || trailer) {
+          setMediaCache((prev) => ({
+            ...prev,
+            [mKey]: {
+              watch_links: cleanLinks.length > 0 ? cleanLinks : prev[mKey]?.watch_links || [],
+              trailer: trailer || prev[mKey]?.trailer || null,
+            },
+          }));
+
           setSelectedDetail((prev) => {
-            if (!prev || normalizeTitleKey(prev.title) !== normalizeTitleKey(selectedDetail.title)) {
+            if (!prev || getMediaCacheKey(prev) !== mKey) {
               return prev;
             }
             return {
               ...(updatedItem || prev),
-              watch_links: links.length > 0 ? links : prev.watch_links,
+              watch_links: cleanLinks.length > 0 ? cleanLinks : prev.watch_links,
               trailer: trailer || prev.trailer,
               metadata: {
                 ...(prev.metadata || {}),
                 ...(updatedItem?.metadata || {}),
-                ...(links.length > 0 ? { watch_links: links } : {}),
+                ...(cleanLinks.length > 0 ? { watch_links: cleanLinks } : {}),
                 ...(trailer ? { trailer } : {}),
               },
             };
@@ -717,7 +847,9 @@ export default function CatalogView({
           }
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        attemptedMediaKeys.current.delete(mKey);
+      })
       .finally(() => {
         if (!cancelled) setFindingDetailMedia(false);
       });
@@ -725,7 +857,7 @@ export default function CatalogView({
     return () => {
       cancelled = true;
     };
-  }, [selectedDetail]);
+  }, [selectedDetail, mediaCache]);
 
   const roomItemByCatalogId = useMemo(() => {
     const map = new Map();
@@ -752,6 +884,8 @@ export default function CatalogView({
     for (const starter of FEATURED_STARTERS) {
       const extKey = `${starter.source}:${starter.external_id}`;
       const titleKey = normalizeTitleKey(starter.title);
+      const starterKey = getMediaCacheKey(starter);
+      if (hiddenStarterKeys.has(starterKey)) continue;
       if (seenExternal.has(extKey) || seenTitles.has(titleKey)) continue;
       merged.push({ ...starter, isSavedInCatalog: false });
     }
@@ -767,7 +901,7 @@ export default function CatalogView({
     }
 
     return [...pinnedNew, ...seededShuffle(weeklyPool, weeklySeed)];
-  }, [catalogItems, recentlyAddedTitles, weeklySeed]);
+  }, [catalogItems, hiddenStarterKeys, recentlyAddedTitles, weeklySeed]);
 
   const availableGenres = useMemo(() => {
     const genreMap = new Map();
@@ -898,6 +1032,7 @@ export default function CatalogView({
 
   function openItemEditor(item) {
     setEditorItem(item);
+    setConfirmDeleteEditor(false);
     setEditTitle(item.title || '');
     setEditOriginalTitle(item.original_title || '');
     setEditCategory(item.category === 'series' ? 'series' : 'movie');
@@ -907,13 +1042,75 @@ export default function CatalogView({
     setEditGenresText(Array.isArray(item.genres) ? item.genres.join(', ') : '');
     setEditSynopsis(item.synopsis || '');
     setEditCoverUrl(getResolvedCover(item) || '');
-    const existingLinks = getItemWatchLinks(item);
+    const existingLinks = getItemWatchLinks(item, mediaCache[getMediaCacheKey(item)]);
     setEditWatchLinks(
       existingLinks.length > 0
         ? existingLinks.map((l) => ({ platform: l.platform, url: l.url }))
         : []
     );
     setEditorError('');
+  }
+
+  async function handleDeleteCatalogItem(targetItem) {
+    if (!isAdmin || !targetItem || deletingItem) return;
+
+    setDeletingItem(true);
+    setEditorError('');
+    setFeedback(null);
+
+    try {
+      await authedApiFetch('/api/resolve', {
+        method: 'POST',
+        body: {
+          action: 'delete_item',
+          catalog_id: targetItem.id || null,
+          external_id: targetItem.external_id || null,
+          title: targetItem.title,
+        },
+      });
+
+      const normTarget = normalizeTitleKey(targetItem.title);
+      const mKey = getMediaCacheKey(targetItem);
+
+      setCatalogItems((prev) =>
+        prev.filter(
+          (entry) =>
+            !(targetItem.id && entry.id === targetItem.id) &&
+            normalizeTitleKey(entry.title) !== normTarget
+        )
+      );
+
+      setHiddenStarterKeys((prev) => {
+        const next = new Set(prev);
+        next.add(mKey);
+        writeHiddenStarters(next);
+        return next;
+      });
+
+      setMediaCache((prev) => {
+        const next = { ...prev };
+        delete next[mKey];
+        return next;
+      });
+
+      setSelectedDetail(null);
+      setEditorItem(null);
+      setConfirmDeleteDetail(false);
+      setConfirmDeleteEditor(false);
+      setFeedback({
+        type: 'ok',
+        text: `«${targetItem.title}» eliminado del catálogo.`,
+      });
+    } catch (err) {
+      const msg = err?.message || 'No se pudo eliminar este título del catálogo.';
+      if (editorItem) {
+        setEditorError(msg);
+      } else {
+        setFeedback({ type: 'error', text: msg });
+      }
+    } finally {
+      setDeletingItem(false);
+    }
   }
 
   async function handleAutoFindEditorLinks() {
@@ -939,10 +1136,10 @@ export default function CatalogView({
         },
       });
 
-      const found = Array.isArray(res?.watch_links) ? res.watch_links : [];
+      const found = getItemWatchLinks({ watch_links: res?.watch_links || [] });
       if (found.length === 0) {
         setEditorError(
-          'No se encontraron enlaces automáticos en streaming para este título. Puedes añadirlos manualmente.'
+          'No se encontraron enlaces automáticos en plataformas habituales para este título. Puedes añadirlos manualmente.'
         );
       } else {
         setEditWatchLinks(found.map((l) => ({ platform: l.platform, url: l.url })));
@@ -1481,7 +1678,7 @@ export default function CatalogView({
 
               const pKey = `${item.category || 'movie'}:${normalizeTitleKey(item.title)}`;
               const safeCover = getResolvedCover(item);
-              const watchLinks = getItemWatchLinks(item);
+              const watchLinks = getItemWatchLinks(item, mediaCache[getMediaCacheKey(item)]);
               const metaLine = [
                 item.year,
                 item.category === 'series'
@@ -1651,15 +1848,23 @@ export default function CatalogView({
             className="modal-backdrop"
             role="dialog"
             aria-modal="true"
-            onClick={() => setSelectedDetail(null)}
+            onClick={() => {
+              if (!deletingItem) {
+                setSelectedDetail(null);
+                setConfirmDeleteDetail(false);
+              }
+            }}
           >
             <div
               className="liquid-card modal-card"
               onClick={(e) => e.stopPropagation()}
             >
               {(() => {
-                const detailWatchLinks = getItemWatchLinks(selectedDetail);
-                const detailTrailer = !trailerFailed ? getItemTrailer(selectedDetail) : null;
+                const cachedDetail = mediaCache[getMediaCacheKey(selectedDetail)] || null;
+                const detailWatchLinks = getItemWatchLinks(selectedDetail, cachedDetail);
+                const detailTrailer = !trailerFailed
+                  ? getItemTrailer(selectedDetail, cachedDetail)
+                  : null;
                 const detailCover = getResolvedCover(selectedDetail);
 
                 return (
@@ -1696,7 +1901,11 @@ export default function CatalogView({
                       <button
                         type="button"
                         className="mini-btn modal-close-btn"
-                        onClick={() => setSelectedDetail(null)}
+                        disabled={deletingItem}
+                        onClick={() => {
+                          setSelectedDetail(null);
+                          setConfirmDeleteDetail(false);
+                        }}
                       >
                         Cerrar
                       </button>
@@ -1704,6 +1913,7 @@ export default function CatalogView({
 
                     {detailTrailer ? (
                       <AmbientTrailerPlayer
+                        key={`${getMediaCacheKey(selectedDetail)}-${detailTrailer.url}-${detailOpenNonce}`}
                         trailer={detailTrailer}
                         coverUrl={detailCover}
                         title={selectedDetail.title}
@@ -1753,6 +1963,7 @@ export default function CatalogView({
                       <button
                         type="button"
                         className="btn-secondary"
+                        disabled={deletingItem}
                         onClick={() => {
                           setSelectedDetail(null);
                           onNavigate('rooms');
@@ -1767,6 +1978,7 @@ export default function CatalogView({
                     <button
                       type="button"
                       className="btn-primary"
+                      disabled={deletingItem}
                       onClick={() => {
                         const target = selectedDetail;
                         setSelectedDetail(null);
@@ -1784,6 +1996,7 @@ export default function CatalogView({
                   <button
                     type="button"
                     className="btn-secondary"
+                    disabled={deletingItem}
                     onClick={() => {
                       const target = selectedDetail;
                       setSelectedDetail(null);
@@ -1804,7 +2017,45 @@ export default function CatalogView({
                     Ver ficha externa
                   </a>
                 )}
+
+                {isAdmin && !confirmDeleteDetail && (
+                  <button
+                    type="button"
+                    className="btn-danger"
+                    disabled={deletingItem}
+                    onClick={() => setConfirmDeleteDetail(true)}
+                  >
+                    Eliminar del catálogo
+                  </button>
+                )}
               </div>
+
+              {isAdmin && confirmDeleteDetail && (
+                <div className="catalog-delete-confirm-bar" role="alert">
+                  <span>
+                    ¿Seguro que quieres eliminar <strong>«{selectedDetail.title}»</strong> del
+                    catálogo global?
+                  </span>
+                  <div className="hero-actions">
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      disabled={deletingItem}
+                      onClick={() => handleDeleteCatalogItem(selectedDetail)}
+                    >
+                      {deletingItem ? 'Eliminando…' : 'Sí, eliminar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      disabled={deletingItem}
+                      onClick={() => setConfirmDeleteDetail(false)}
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>,
           document.body
@@ -1817,7 +2068,7 @@ export default function CatalogView({
             className="modal-backdrop"
             role="dialog"
             aria-modal="true"
-            onClick={() => !savingEditor && setEditorItem(null)}
+            onClick={() => !savingEditor && !deletingItem && setEditorItem(null)}
           >
             <div
               className="liquid-card modal-card catalog-editor-modal"
@@ -1831,7 +2082,7 @@ export default function CatalogView({
                 <button
                   type="button"
                   className="mini-btn modal-close-btn"
-                  disabled={savingEditor}
+                  disabled={savingEditor || deletingItem}
                   onClick={() => setEditorItem(null)}
                 >
                   Cerrar
@@ -1862,7 +2113,7 @@ export default function CatalogView({
                       className="field-input"
                       value={editTitle}
                       onChange={(e) => setEditTitle(e.target.value)}
-                      disabled={savingEditor}
+                      disabled={savingEditor || deletingItem}
                       required
                     />
                   </div>
@@ -1877,7 +2128,7 @@ export default function CatalogView({
                       className="field-input"
                       value={editOriginalTitle}
                       onChange={(e) => setEditOriginalTitle(e.target.value)}
-                      disabled={savingEditor}
+                      disabled={savingEditor || deletingItem}
                     />
                   </div>
 
@@ -1890,7 +2141,7 @@ export default function CatalogView({
                       className="field-input"
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
-                      disabled={savingEditor}
+                      disabled={savingEditor || deletingItem}
                     >
                       <option value="movie">Película</option>
                       <option value="series">Serie</option>
@@ -1910,7 +2161,7 @@ export default function CatalogView({
                       placeholder="Ej. 2017"
                       value={editYear}
                       onChange={(e) => setEditYear(e.target.value)}
-                      disabled={savingEditor}
+                      disabled={savingEditor || deletingItem}
                     />
                   </div>
 
@@ -1928,7 +2179,7 @@ export default function CatalogView({
                         placeholder="Ej. 125"
                         value={editDuration}
                         onChange={(e) => setEditDuration(e.target.value)}
-                        disabled={savingEditor}
+                        disabled={savingEditor || deletingItem}
                       />
                     </div>
                   ) : (
@@ -1945,7 +2196,7 @@ export default function CatalogView({
                         placeholder="Ej. 2"
                         value={editSeasons}
                         onChange={(e) => setEditSeasons(e.target.value)}
-                        disabled={savingEditor}
+                        disabled={savingEditor || deletingItem}
                       />
                     </div>
                   )}
@@ -1961,7 +2212,7 @@ export default function CatalogView({
                       placeholder="Animación, Fantasía, Aventura"
                       value={editGenresText}
                       onChange={(e) => setEditGenresText(e.target.value)}
-                      disabled={savingEditor}
+                      disabled={savingEditor || deletingItem}
                     />
                   </div>
                 </div>
@@ -1976,7 +2227,7 @@ export default function CatalogView({
                     className="field-input"
                     value={editSynopsis}
                     onChange={(e) => setEditSynopsis(e.target.value)}
-                    disabled={savingEditor}
+                    disabled={savingEditor || deletingItem}
                   />
                 </div>
 
@@ -1989,7 +2240,7 @@ export default function CatalogView({
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/gif"
                         hidden
-                        disabled={savingEditor}
+                        disabled={savingEditor || deletingItem}
                         onChange={handleAdminPosterFileUpload}
                       />
                     </label>
@@ -1997,7 +2248,7 @@ export default function CatalogView({
                       <button
                         type="button"
                         className="mini-btn"
-                        disabled={savingEditor}
+                        disabled={savingEditor || deletingItem}
                         onClick={() => setEditCoverUrl('')}
                       >
                         Quitar portada
@@ -2015,7 +2266,7 @@ export default function CatalogView({
                       placeholder="https://ejemplo.com/poster.jpg"
                       value={editCoverUrl}
                       onChange={(e) => setEditCoverUrl(e.target.value)}
-                      disabled={savingEditor}
+                      disabled={savingEditor || deletingItem}
                     />
                   </div>
                 </div>
@@ -2024,7 +2275,7 @@ export default function CatalogView({
                   <div className="search-result-header">
                     <div>
                       <div className="search-result-title">
-                        Botones «Ver ahora en…» (plataformas)
+                        Botones «Ver en…» (plataformas)
                       </div>
                       <p className="panel-subtitle">
                         Se buscan automáticamente por internet o puedes añadir/editar los enlaces
@@ -2035,7 +2286,7 @@ export default function CatalogView({
                       <button
                         type="button"
                         className="mini-btn"
-                        disabled={savingEditor || autoFindingEditorLinks}
+                        disabled={savingEditor || deletingItem || autoFindingEditorLinks}
                         onClick={handleAutoFindEditorLinks}
                       >
                         {autoFindingEditorLinks ? 'Buscando…' : 'Buscar automáticamente'}
@@ -2043,7 +2294,7 @@ export default function CatalogView({
                       <button
                         type="button"
                         className="mini-btn"
-                        disabled={savingEditor}
+                        disabled={savingEditor || deletingItem}
                         onClick={() =>
                           setEditWatchLinks((prev) => [
                             ...prev,
@@ -2080,7 +2331,7 @@ export default function CatalogView({
                                 )
                               );
                             }}
-                            disabled={savingEditor}
+                            disabled={savingEditor || deletingItem}
                           >
                             {STREAMING_PLATFORMS.map((plat) => (
                               <option key={plat} value={plat}>
@@ -2103,7 +2354,7 @@ export default function CatalogView({
                                   )
                                 );
                               }}
-                              disabled={savingEditor}
+                              disabled={savingEditor || deletingItem}
                             />
                           )}
 
@@ -2120,13 +2371,13 @@ export default function CatalogView({
                                 )
                               );
                             }}
-                            disabled={savingEditor}
+                            disabled={savingEditor || deletingItem}
                           />
 
                           <button
                             type="button"
                             className="mini-btn"
-                            disabled={savingEditor}
+                            disabled={savingEditor || deletingItem}
                             onClick={() =>
                               setEditWatchLinks((prev) => prev.filter((_, i) => i !== idx))
                             }
@@ -2144,11 +2395,48 @@ export default function CatalogView({
                   <button
                     type="submit"
                     className="btn-primary"
-                    disabled={savingEditor || !editTitle.trim()}
+                    disabled={savingEditor || deletingItem || !editTitle.trim()}
                   >
                     {savingEditor ? 'Guardando cambios…' : 'Guardar ficha completa'}
                   </button>
+
+                  {!confirmDeleteEditor && (
+                    <button
+                      type="button"
+                      className="btn-danger"
+                      disabled={savingEditor || deletingItem}
+                      onClick={() => setConfirmDeleteEditor(true)}
+                    >
+                      Eliminar del catálogo
+                    </button>
+                  )}
                 </div>
+
+                {confirmDeleteEditor && (
+                  <div className="catalog-delete-confirm-bar" role="alert">
+                    <span>
+                      ¿Eliminar definitivamente <strong>«{editorItem.title}»</strong> del catálogo?
+                    </span>
+                    <div className="hero-actions">
+                      <button
+                        type="button"
+                        className="btn-danger"
+                        disabled={deletingItem}
+                        onClick={() => handleDeleteCatalogItem(editorItem)}
+                      >
+                        {deletingItem ? 'Eliminando…' : 'Sí, eliminar'}
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={deletingItem}
+                        onClick={() => setConfirmDeleteEditor(false)}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
               </form>
             </div>
           </div>,
