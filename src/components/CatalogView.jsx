@@ -227,6 +227,34 @@ function normalizeTitleKey(title) {
     .trim();
 }
 
+function getWeeklySeed() {
+  const mondayEpoch = Date.UTC(2024, 0, 1);
+  const msPerWeek = 7 * 24 * 60 * 60 * 1000;
+  return Math.floor((Date.now() - mondayEpoch) / msPerWeek);
+}
+
+function hashSeedString(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function seededShuffle(items, seed) {
+  const scored = items.map((item, idx) => {
+    const key = `${seed}:${normalizeTitleKey(item.title)}:${item.category || 'movie'}:${idx}`;
+    let t = (hashSeedString(key) + 0x6d2b79f5) >>> 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    const weight = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    return { item, weight };
+  });
+  scored.sort((a, b) => a.weight - b.weight);
+  return scored.map((entry) => entry.item);
+}
+
 function getItemWatchLinks(item) {
   const raw = Array.isArray(item?.watch_links)
     ? item.watch_links
@@ -283,6 +311,7 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
   const hostRef = useRef(null);
   const ytPlayerRef = useRef(null);
   const videoRef = useRef(null);
+  const revealTimerRef = useRef(null);
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
 
@@ -292,6 +321,10 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
   useEffect(() => {
     setIsMuted(true);
     setIsPlaying(false);
+    if (revealTimerRef.current) {
+      clearTimeout(revealTimerRef.current);
+      revealTimerRef.current = null;
+    }
 
     if (!youtubeId) return undefined;
 
@@ -334,7 +367,11 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
           onStateChange: (event) => {
             if (cancelled) return;
             if (event.data === YT.PlayerState.PLAYING) {
-              setIsPlaying(true);
+              if (!revealTimerRef.current) {
+                revealTimerRef.current = setTimeout(() => {
+                  if (!cancelled) setIsPlaying(true);
+                }, 1850);
+              }
             } else if (event.data === YT.PlayerState.ENDED) {
               try {
                 event.target.seekTo(0);
@@ -357,6 +394,10 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
 
     return () => {
       cancelled = true;
+      if (revealTimerRef.current) {
+        clearTimeout(revealTimerRef.current);
+        revealTimerRef.current = null;
+      }
       if (playerInstance && typeof playerInstance.destroy === 'function') {
         try {
           playerInstance.destroy();
@@ -414,23 +455,25 @@ function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) 
         />
       )}
 
-      {coverUrl && (
-        <div
-          className={`catalog-trailer-poster-veil ${isPlaying ? 'is-hidden' : ''}`}
-          aria-hidden="true"
-        >
-          <img
-            src={coverUrl}
-            alt=""
-            className="catalog-trailer-poster-backdrop"
-          />
-          <img
-            src={coverUrl}
-            alt={title}
-            className="catalog-trailer-poster-foreground"
-          />
-        </div>
-      )}
+      <div
+        className={`catalog-trailer-poster-veil ${isPlaying ? 'is-hidden' : ''}`}
+        aria-hidden="true"
+      >
+        {coverUrl && (
+          <>
+            <img
+              src={coverUrl}
+              alt=""
+              className="catalog-trailer-poster-backdrop"
+            />
+            <img
+              src={coverUrl}
+              alt={title}
+              className="catalog-trailer-poster-foreground"
+            />
+          </>
+        )}
+      </div>
 
       <div className="catalog-trailer-vignette" aria-hidden="true" />
 
@@ -546,6 +589,7 @@ export default function CatalogView({
 }) {
   const catalogTopRef = useRef(null);
   const [catalogItems, setCatalogItems] = useState([]);
+  const [recentlyAddedTitles, setRecentlyAddedTitles] = useState(() => new Set());
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [posterMap, setPosterMap] = useState(() => readPosterCache());
   const [brokenPosters, setBrokenPosters] = useState(() => new Set());
@@ -692,6 +736,8 @@ export default function CatalogView({
     return map;
   }, [roomItems]);
 
+  const weeklySeed = useMemo(() => getWeeklySeed(), []);
+
   const combinedCatalog = useMemo(() => {
     const seenExternal = new Set();
     const seenTitles = new Set();
@@ -710,8 +756,18 @@ export default function CatalogView({
       merged.push({ ...starter, isSavedInCatalog: false });
     }
 
-    return merged;
-  }, [catalogItems]);
+    const pinnedNew = [];
+    const weeklyPool = [];
+    for (const entry of merged) {
+      if (recentlyAddedTitles.has(normalizeTitleKey(entry.title))) {
+        pinnedNew.push(entry);
+      } else {
+        weeklyPool.push(entry);
+      }
+    }
+
+    return [...pinnedNew, ...seededShuffle(weeklyPool, weeklySeed)];
+  }, [catalogItems, recentlyAddedTitles, weeklySeed]);
 
   const availableGenres = useMemo(() => {
     const genreMap = new Map();
@@ -1175,6 +1231,12 @@ export default function CatalogView({
       if (!resolvedCatalog) {
         throw new Error('No se pudo guardar este título en el catálogo global.');
       }
+
+      setRecentlyAddedTitles((prev) => {
+        const next = new Set(prev);
+        next.add(normalizeTitleKey(resolvedCatalog.title || item.title));
+        return next;
+      });
 
       setCatalogItems((prev) => [
         resolvedCatalog,
