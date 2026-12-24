@@ -301,6 +301,7 @@ export default function CatalogView({
   const [posterMap, setPosterMap] = useState(() => readPosterCache());
   const [brokenPosters, setBrokenPosters] = useState(() => new Set());
   const attemptedPosterKeys = useRef(new Set());
+  const attemptedWatchKeys = useRef(new Set());
 
   const [filterType, setFilterType] = useState('all');
   const [selectedGenre, setSelectedGenre] = useState('');
@@ -313,6 +314,7 @@ export default function CatalogView({
   const [busyKey, setBusyKey] = useState('');
   const [feedback, setFeedback] = useState(null);
   const [selectedDetail, setSelectedDetail] = useState(null);
+  const [findingDetailLinks, setFindingDetailLinks] = useState(false);
 
   // Estado del editor completo de ficha (Admin)
   const [editorItem, setEditorItem] = useState(null);
@@ -326,6 +328,7 @@ export default function CatalogView({
   const [editSynopsis, setEditSynopsis] = useState('');
   const [editCoverUrl, setEditCoverUrl] = useState('');
   const [editWatchLinks, setEditWatchLinks] = useState([]);
+  const [autoFindingEditorLinks, setAutoFindingEditorLinks] = useState(false);
   const [savingEditor, setSavingEditor] = useState(false);
   const [editorError, setEditorError] = useState('');
 
@@ -346,6 +349,80 @@ export default function CatalogView({
   useEffect(() => {
     loadGlobalCatalog();
   }, [loadGlobalCatalog, refreshNonce]);
+
+  // Busca automáticamente las plataformas de streaming al abrir una ficha que aún no las tenga
+  useEffect(() => {
+    if (!selectedDetail) {
+      setFindingDetailLinks(false);
+      return undefined;
+    }
+
+    const existingLinks = getItemWatchLinks(selectedDetail);
+    if (existingLinks.length > 0) {
+      setFindingDetailLinks(false);
+      return undefined;
+    }
+
+    const watchKey = selectedDetail.id
+      ? `id:${selectedDetail.id}`
+      : `title:${normalizeTitleKey(selectedDetail.title)}`;
+    if (attemptedWatchKeys.current.has(watchKey)) {
+      return undefined;
+    }
+    attemptedWatchKeys.current.add(watchKey);
+
+    let cancelled = false;
+    setFindingDetailLinks(true);
+
+    authedApiFetch('/api/resolve', {
+      method: 'POST',
+      body: {
+        action: 'auto_watch_links',
+        catalog_id: selectedDetail.id || null,
+        external_id: selectedDetail.external_id || null,
+        title: selectedDetail.title,
+        original_title: selectedDetail.original_title || selectedDetail.title,
+        year: selectedDetail.year ?? null,
+        category: selectedDetail.category === 'series' ? 'series' : 'movie',
+      },
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const links = Array.isArray(res?.watch_links) ? res.watch_links : [];
+        const updatedItem = res?.item || null;
+
+        if (links.length > 0) {
+          setSelectedDetail((prev) => {
+            if (!prev || normalizeTitleKey(prev.title) !== normalizeTitleKey(selectedDetail.title)) {
+              return prev;
+            }
+            return {
+              ...(updatedItem || prev),
+              watch_links: links,
+              metadata: {
+                ...(prev.metadata || {}),
+                ...(updatedItem?.metadata || {}),
+                watch_links: links,
+              },
+            };
+          });
+
+          if (updatedItem?.id) {
+            setCatalogItems((prev) =>
+              prev.map((entry) => (entry.id === updatedItem.id ? updatedItem : entry))
+            );
+          }
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setFindingDetailLinks(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDetail]);
 
   const roomItemByCatalogId = useMemo(() => {
     const map = new Map();
@@ -514,6 +591,44 @@ export default function CatalogView({
         : []
     );
     setEditorError('');
+  }
+
+  async function handleAutoFindEditorLinks() {
+    if (!editorItem) return;
+    const cleanTitle = editTitle.trim() || editorItem.title;
+    if (!cleanTitle) return;
+
+    setAutoFindingEditorLinks(true);
+    setEditorError('');
+
+    try {
+      const res = await authedApiFetch('/api/resolve', {
+        method: 'POST',
+        body: {
+          action: 'auto_watch_links',
+          catalog_id: editorItem.id || null,
+          external_id: editorItem.external_id || null,
+          title: cleanTitle,
+          original_title: editOriginalTitle.trim() || cleanTitle,
+          year: editYear ? Number(editYear) : null,
+          category: editCategory,
+          force: true,
+        },
+      });
+
+      const found = Array.isArray(res?.watch_links) ? res.watch_links : [];
+      if (found.length === 0) {
+        setEditorError(
+          'No se encontraron enlaces automáticos en streaming para este título. Puedes añadirlos manualmente.'
+        );
+      } else {
+        setEditWatchLinks(found.map((l) => ({ platform: l.platform, url: l.url })));
+      }
+    } catch (err) {
+      setEditorError(err?.message || 'No se pudieron buscar plataformas automáticamente.');
+    } finally {
+      setAutoFindingEditorLinks(false);
+    }
   }
 
   async function saveCatalogEditor(overrideCoverUrl = undefined) {
@@ -698,7 +813,7 @@ export default function CatalogView({
           );
         } else if (remote.length > 0) {
           setSearchInfo(
-            'Pulsa «+ Peli al catálogo» o «+ Serie al catálogo» para guardarla con su portada.'
+            'Pulsa «+ Peli al catálogo» o «+ Serie al catálogo» para guardarla con su portada y plataformas.'
           );
         }
         if (onMoodChange) onMoodChange(remote.length + local.length > 0 ? 'excited' : 'calm');
@@ -808,11 +923,17 @@ export default function CatalogView({
         onItemAdded(resolvedRoomItem);
       }
 
+      const foundPlatforms = getItemWatchLinks(resolvedCatalog);
+      const platformsSuffix =
+        foundPlatforms.length > 0
+          ? ` (Disponible en ${foundPlatforms.map((p) => p.platform).join(', ')})`
+          : '';
+
       setFeedback({
         type: 'ok',
         text: activeRoom
-          ? `«${resolvedCatalog.title || item.title}» sumada al catálogo general y a «${activeRoom.name}».`
-          : `«${resolvedCatalog.title || item.title}» sumada al catálogo general.`,
+          ? `«${resolvedCatalog.title || item.title}» sumada al catálogo general y a «${activeRoom.name}»${platformsSuffix}.`
+          : `«${resolvedCatalog.title || item.title}» sumada al catálogo general${platformsSuffix}.`,
       });
       if (onMoodChange) onMoodChange('excited');
     } catch (error) {
@@ -1227,6 +1348,16 @@ export default function CatalogView({
 
               {(() => {
                 const detailWatchLinks = getItemWatchLinks(selectedDetail);
+                if (findingDetailLinks && detailWatchLinks.length === 0) {
+                  return (
+                    <div className="catalog-watch-section">
+                      <div className="category-group-label">DÓNDE VER</div>
+                      <p className="panel-subtitle">
+                        Buscando en qué plataformas está disponible…
+                      </p>
+                    </div>
+                  );
+                }
                 if (detailWatchLinks.length === 0) return null;
                 return (
                   <div className="catalog-watch-section">
@@ -1534,22 +1665,33 @@ export default function CatalogView({
                         Botones «Ver ahora en…» (plataformas)
                       </div>
                       <p className="panel-subtitle">
-                        Añade una o varias plataformas con su enlace directo para ver este título.
+                        Se buscan automáticamente por internet o puedes añadir/editar los enlaces
+                        manualmente.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      className="mini-btn"
-                      disabled={savingEditor}
-                      onClick={() =>
-                        setEditWatchLinks((prev) => [
-                          ...prev,
-                          { platform: 'Netflix', url: '' },
-                        ])
-                      }
-                    >
-                      + Añadir plataforma
-                    </button>
+                    <div className="hero-actions">
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={savingEditor || autoFindingEditorLinks}
+                        onClick={handleAutoFindEditorLinks}
+                      >
+                        {autoFindingEditorLinks ? 'Buscando…' : 'Buscar automáticamente'}
+                      </button>
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        disabled={savingEditor}
+                        onClick={() =>
+                          setEditWatchLinks((prev) => [
+                            ...prev,
+                            { platform: 'Netflix', url: '' },
+                          ])
+                        }
+                      >
+                        + Añadir manual
+                      </button>
+                    </div>
                   </div>
 
                   {editWatchLinks.length > 0 && (
