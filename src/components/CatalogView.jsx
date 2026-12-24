@@ -247,6 +247,244 @@ function getItemTrailer(item) {
   };
 }
 
+function extractYoutubeVideoId(url) {
+  const raw = String(url || '');
+  const match = raw.match(
+    /(?:youtube(?:-nocookie)?\.com\/(?:embed\/|watch\?v=|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/
+  );
+  return match ? match[1] : null;
+}
+
+let ytApiPromise = null;
+function loadYoutubeIframeApi() {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  if (window.YT && window.YT.Player) return Promise.resolve(window.YT);
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise((resolve) => {
+    const prevCallback = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevCallback === 'function') prevCallback();
+      resolve(window.YT);
+    };
+
+    if (!document.querySelector('script[src*="youtube.com/iframe_api"]')) {
+      const tag = document.createElement('script');
+      tag.src = 'https://www.youtube.com/iframe_api';
+      tag.async = true;
+      document.head.appendChild(tag);
+    }
+  });
+
+  return ytApiPromise;
+}
+
+function AmbientTrailerPlayer({ trailer, coverUrl, title, onFallbackToPoster }) {
+  const hostRef = useRef(null);
+  const ytPlayerRef = useRef(null);
+  const videoRef = useRef(null);
+  const [isMuted, setIsMuted] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  const youtubeId =
+    trailer?.type === 'youtube' ? extractYoutubeVideoId(trailer.url) : null;
+
+  useEffect(() => {
+    setIsMuted(true);
+    setIsPlaying(false);
+
+    if (!youtubeId) return undefined;
+
+    let cancelled = false;
+    let playerInstance = null;
+
+    loadYoutubeIframeApi().then((YT) => {
+      if (cancelled || !YT || !hostRef.current) return;
+
+      hostRef.current.innerHTML = '';
+      const targetEl = document.createElement('div');
+      hostRef.current.appendChild(targetEl);
+
+      playerInstance = new YT.Player(targetEl, {
+        videoId: youtubeId,
+        host: 'https://www.youtube-nocookie.com',
+        playerVars: {
+          autoplay: 1,
+          mute: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          iv_load_policy: 3,
+          modestbranding: 1,
+          playsinline: 1,
+          rel: 0,
+          loop: 1,
+          playlist: youtubeId,
+        },
+        events: {
+          onReady: (event) => {
+            if (cancelled) return;
+            try {
+              event.target.mute();
+              event.target.playVideo();
+            } catch {
+              // Ignorar
+            }
+          },
+          onStateChange: (event) => {
+            if (cancelled) return;
+            if (event.data === YT.PlayerState.PLAYING) {
+              setIsPlaying(true);
+            } else if (event.data === YT.PlayerState.ENDED) {
+              try {
+                event.target.seekTo(0);
+                event.target.playVideo();
+              } catch {
+                // Ignorar
+              }
+            }
+          },
+          onError: () => {
+            if (!cancelled && onFallbackToPoster) {
+              onFallbackToPoster();
+            }
+          },
+        },
+      });
+
+      ytPlayerRef.current = playerInstance;
+    });
+
+    return () => {
+      cancelled = true;
+      if (playerInstance && typeof playerInstance.destroy === 'function') {
+        try {
+          playerInstance.destroy();
+        } catch {
+          // Ignorar
+        }
+      }
+      ytPlayerRef.current = null;
+    };
+  }, [youtubeId, onFallbackToPoster]);
+
+  function handleToggleMute(event) {
+    event.stopPropagation();
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+
+    if (ytPlayerRef.current) {
+      try {
+        if (nextMuted) {
+          ytPlayerRef.current.mute();
+        } else {
+          ytPlayerRef.current.unMute();
+          ytPlayerRef.current.setVolume(85);
+          ytPlayerRef.current.playVideo();
+        }
+      } catch {
+        // Ignorar
+      }
+    }
+
+    if (videoRef.current) {
+      videoRef.current.muted = nextMuted;
+      if (!nextMuted) {
+        videoRef.current.play().catch(() => {});
+      }
+    }
+  }
+
+  return (
+    <div className="catalog-modal-trailer-wrap" aria-label={`Vista previa de ${title}`}>
+      {youtubeId ? (
+        <div ref={hostRef} className="catalog-yt-crop-frame" aria-hidden="true" />
+      ) : (
+        <video
+          ref={videoRef}
+          src={trailer.url}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="auto"
+          className="catalog-modal-trailer"
+          onPlaying={() => setIsPlaying(true)}
+          onError={() => onFallbackToPoster && onFallbackToPoster()}
+        />
+      )}
+
+      {coverUrl && (
+        <div
+          className={`catalog-trailer-poster-veil ${isPlaying ? 'is-hidden' : ''}`}
+          aria-hidden="true"
+        >
+          <img
+            src={coverUrl}
+            alt=""
+            className="catalog-trailer-poster-backdrop"
+          />
+          <img
+            src={coverUrl}
+            alt={title}
+            className="catalog-trailer-poster-foreground"
+          />
+        </div>
+      )}
+
+      <div className="catalog-trailer-vignette" aria-hidden="true" />
+
+      <button
+        type="button"
+        className="catalog-trailer-mute-btn"
+        onClick={handleToggleMute}
+        aria-label={isMuted ? 'Activar sonido del tráiler' : 'Silenciar tráiler'}
+        title={isMuted ? 'Activar sonido' : 'Silenciar'}
+      >
+        {isMuted ? (
+          <>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M11 5L6 9H3V15H6L11 19V5Z"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M22 9L16 15M16 9L22 15"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>Activar sonido</span>
+          </>
+        ) : (
+          <>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M11 5L6 9H3V15H6L11 19V5Z"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M15.5 8.5C16.8 9.8 16.8 14.2 15.5 15.5M18.5 6C21 8.5 21 15.5 18.5 18"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>Silenciar</span>
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+
 function getVisiblePageNumbers(current, total) {
   if (total <= 7) {
     return Array.from({ length: total }, (_, i) => i + 1);
@@ -1403,27 +1641,12 @@ export default function CatalogView({
                     </div>
 
                     {detailTrailer ? (
-                      <div className="catalog-modal-trailer-wrap">
-                        {detailTrailer.type === 'video' ? (
-                          <video
-                            src={detailTrailer.url}
-                            poster={detailCover || undefined}
-                            controls
-                            playsInline
-                            preload="metadata"
-                            className="catalog-modal-trailer"
-                            onError={() => setTrailerFailed(true)}
-                          />
-                        ) : (
-                          <iframe
-                            src={detailTrailer.url}
-                            title={`Tráiler de ${selectedDetail.title}`}
-                            className="catalog-modal-trailer"
-                            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                            allowFullScreen
-                          />
-                        )}
-                      </div>
+                      <AmbientTrailerPlayer
+                        trailer={detailTrailer}
+                        coverUrl={detailCover}
+                        title={selectedDetail.title}
+                        onFallbackToPoster={() => setTrailerFailed(true)}
+                      />
                     ) : (
                       detailCover && (
                         <div className="catalog-modal-cover-fallback">

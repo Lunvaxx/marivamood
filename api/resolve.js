@@ -6,6 +6,7 @@ import { findTrailerMedia } from './_lib/trailer.js';
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const WIKIPEDIA_ES_API = 'https://es.wikipedia.org/w/api.php';
 const WIKIPEDIA_EN_API = 'https://en.wikipedia.org/w/api.php';
+const TVMAZE_SINGLE_SEARCH = 'https://api.tvmaze.com/singlesearch/shows';
 const COMMONS_FILE_PATH = 'https://commons.wikimedia.org/wiki/Special:FilePath/';
 const USER_AGENT = 'MarivaMood/1.0 (https://marivamood.vercel.app; contact@marivamood.vercel.app)';
 
@@ -35,6 +36,22 @@ function cleanText(value, maxLen = 2000) {
   const trimmed = value.replace(/\s+/g, ' ').trim();
   if (!trimmed) return null;
   return trimmed.slice(0, maxLen);
+}
+
+function sanitizeAiFallbackSynopsis(rawText) {
+  const cleaned = cleanText(rawText, 1500);
+  if (!cleaned) return null;
+  const lower = cleaned.toLowerCase();
+  if (
+    lower.includes('usuario menciona') ||
+    lower.includes('que mencionas') ||
+    lower.includes('has mencionado') ||
+    lower.includes('te recomiendo') ||
+    lower.includes('ideal para ti')
+  ) {
+    return null;
+  }
+  return cleaned;
 }
 
 function normalizeYear(value) {
@@ -169,7 +186,7 @@ async function fetchWikipediaSummaryByTitle(title, lang = 'es') {
     const data = await res.json();
     if (data?.type === 'disambiguation') return null;
     return {
-      extract: cleanText(data?.extract, 1200),
+      extract: cleanText(data?.extract, 1500),
       thumbnail: isSafeHttpUrl(data?.thumbnail?.source) ? data.thumbnail.source : null,
       original_image: isSafeHttpUrl(data?.originalimage?.source) ? data.originalimage.source : null,
       wiki_url: isSafeHttpUrl(data?.content_urls?.desktop?.page) ? data.content_urls.desktop.page : null,
@@ -177,6 +194,82 @@ async function fetchWikipediaSummaryByTitle(title, lang = 'es') {
   } catch {
     return null;
   }
+}
+
+async function fetchBestWikiSummaryForMedia(title, originalTitle, category, entity = null) {
+  const esWikiTitle = entity?.sitelinks?.eswiki?.title || null;
+  const enWikiTitle = entity?.sitelinks?.enwiki?.title || null;
+
+  if (esWikiTitle) {
+    const directEs = await withTimeout(
+      fetchWikipediaSummaryByTitle(esWikiTitle, 'es'),
+      3000,
+      null
+    );
+    if (directEs?.extract) return directEs;
+  }
+
+  const suffixCandidates =
+    category === 'series'
+      ? [`${title} (serie de televisión)`, `${title} (serie)`, title]
+      : [`${title} (película)`, title];
+
+  for (const candidate of [...new Set(suffixCandidates.filter(Boolean))]) {
+    const found = await withTimeout(
+      fetchWikipediaSummaryByTitle(candidate, 'es'),
+      2500,
+      null
+    );
+    if (found?.extract) return found;
+  }
+
+  if (enWikiTitle) {
+    const directEn = await withTimeout(
+      fetchWikipediaSummaryByTitle(enWikiTitle, 'en'),
+      2500,
+      null
+    );
+    if (directEn?.extract) return directEn;
+  }
+
+  const alt = originalTitle || title;
+  if (alt) {
+    const enCandidates =
+      category === 'series'
+        ? [`${alt} (TV series)`, alt]
+        : [`${alt} (film)`, alt];
+    for (const candidate of [...new Set(enCandidates)]) {
+      const foundEn = await withTimeout(
+        fetchWikipediaSummaryByTitle(candidate, 'en'),
+        2500,
+        null
+      );
+      if (foundEn?.extract) return foundEn;
+    }
+  }
+
+  return null;
+}
+
+async function fetchTvMazeSummary(title, originalTitle, category) {
+  if (category === 'movie') return null;
+  const queries = [...new Set([originalTitle, title].filter(Boolean))];
+  for (const q of queries) {
+    try {
+      const res = await fetch(`${TVMAZE_SINGLE_SEARCH}?q=${encodeURIComponent(q)}`, {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (data?.summary) {
+        const plain = cleanText(String(data.summary).replace(/<[^>]+>/g, ' '), 1500);
+        if (plain && plain.length > 25) return plain;
+      }
+    } catch {
+      // Ignorar fallo individual
+    }
+  }
+  return null;
 }
 
 async function queryWikiTitleToQid(apiBase, title) {
@@ -473,7 +566,7 @@ export default async function handler(req, res) {
     }
   }
 
-  // 1. Añadir títulos sugeridos por la IA al catálogo global
+  // 1. Añadir títulos sugeridos por la IA al catálogo global con sinopsis real + ficha completa
   if (body.action === 'ensure_catalog') {
     try {
       const candidates = Array.isArray(body.items) ? body.items.slice(0, 6) : [];
@@ -499,30 +592,128 @@ export default async function handler(req, res) {
           continue;
         }
 
-        const year = normalizeYear(raw?.year);
-        const [matches, coverUrl, watchLinks, trailer] = await Promise.all([
-          withTimeout(searchWikidata(title, category).catch(() => []), 3000, []),
-          withTimeout(fetchPosterFallback(title, title, category).catch(() => null), 3500, null),
-          findStreamingWatchLinks({ title, originalTitle: title, year, category }),
-          findTrailerMedia({ title, originalTitle: title, year, category }),
-        ]);
+        const matches = await withTimeout(
+          searchWikidata(title, category).catch(() => []),
+          3000,
+          []
+        );
+        const matchedQid =
+          Array.isArray(matches) && /^Q\d+$/i.test(matches[0]?.external_id || '')
+            ? matches[0].external_id.toUpperCase()
+            : null;
+
+        let entity = null;
+        if (matchedQid) {
+          try {
+            const entities = await withTimeout(fetchWikidataEntities([matchedQid]), 3500, {});
+            if (entities?.[matchedQid] && entities[matchedQid].missing === undefined) {
+              entity = entities[matchedQid];
+            }
+          } catch {
+            entity = null;
+          }
+        }
+
+        const originalTitle =
+          cleanText(extractFirstString(entity, 'P1476'), 200) ||
+          cleanText(entity?.labels?.en?.value, 200) ||
+          title;
+
+        const year =
+          normalizeYear(raw?.year) ||
+          extractFirstTimeYear(entity, 'P577') ||
+          extractFirstTimeYear(entity, 'P580') ||
+          null;
+
+        const durationMinutes =
+          category === 'movie' ? extractFirstQuantity(entity, 'P2047') : null;
+        const seasons = category === 'series' ? extractFirstQuantity(entity, 'P2437') : null;
+        const episodes = category === 'series' ? extractFirstQuantity(entity, 'P1113') : null;
+
+        const genreIds = entity ? extractEntityIds(entity, 'P136').slice(0, 6) : [];
+        const directorIds = entity ? extractEntityIds(entity, 'P57').slice(0, 4) : [];
+
+        const [relatedEntities, wikiSummary, tvMazeSynopsis, watchLinks, trailer] =
+          await Promise.all([
+            genreIds.length + directorIds.length > 0
+              ? withTimeout(
+                  fetchWikidataEntities([...genreIds, ...directorIds]).catch(() => ({})),
+                  2500,
+                  {}
+                )
+              : Promise.resolve({}),
+            fetchBestWikiSummaryForMedia(title, originalTitle, category, entity),
+            withTimeout(fetchTvMazeSummary(title, originalTitle, category), 2500, null),
+            findStreamingWatchLinks({
+              title,
+              originalTitle,
+              year,
+              category,
+              wikidataEntity: entity,
+            }),
+            findTrailerMedia({
+              title,
+              originalTitle,
+              year,
+              category,
+              wikidataEntity: entity,
+            }),
+          ]);
+
+        const genres = genreIds
+          .map(
+            (id) => relatedEntities[id]?.labels?.es?.value || relatedEntities[id]?.labels?.en?.value
+          )
+          .filter(Boolean);
+
+        const directors = directorIds
+          .map(
+            (id) => relatedEntities[id]?.labels?.es?.value || relatedEntities[id]?.labels?.en?.value
+          )
+          .filter(Boolean);
+
+        const wdImage = entity ? extractFirstString(entity, 'P18') : null;
+        const coverUrl =
+          wikiSummary?.thumbnail ||
+          wikiSummary?.original_image ||
+          (wdImage ? commonsImageUrl(wdImage, 700) : null) ||
+          (await withTimeout(
+            fetchPosterFallback(title, originalTitle, category).catch(() => null),
+            3500,
+            null
+          ));
+
+        const realSynopsis =
+          wikiSummary?.extract ||
+          tvMazeSynopsis ||
+          cleanText(entity?.descriptions?.es?.value, 600) ||
+          cleanText(entity?.descriptions?.en?.value, 600) ||
+          sanitizeAiFallbackSynopsis(raw?.synopsis) ||
+          null;
 
         const externalId =
-          Array.isArray(matches) && matches[0]?.external_id
-            ? matches[0].external_id
-            : `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          matchedQid ||
+          `ai_${category}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
         const inserted = await insertIntoGlobalCatalog(adminDb, auth.userSupabase, {
           source: 'wikidata',
           external_id: externalId,
           category,
           title,
-          original_title: title,
+          original_title: originalTitle,
           year,
-          synopsis: cleanText(raw?.synopsis, 1500),
-          genres: [],
+          duration_minutes: durationMinutes,
+          seasons,
+          episodes,
+          synopsis: realSynopsis,
+          genres,
           cover_url: coverUrl || null,
+          wiki_url:
+            wikiSummary?.wiki_url ||
+            (matchedQid ? `https://www.wikidata.org/wiki/${matchedQid}` : null),
           metadata: {
+            ...(matchedQid ? { wikidata_id: matchedQid } : {}),
+            ...(directors.length > 0 ? { directors } : {}),
             ...(watchLinks.length > 0 ? { watch_links: watchLinks } : {}),
             ...(trailer ? { trailer } : {}),
           },
@@ -774,10 +965,10 @@ export default async function handler(req, res) {
       const originalTitle = cleanText(body.original_title, 200) || fallbackTitle;
       const year = normalizeYear(body.year);
 
-      const wikiFallback = await withTimeout(
-        fetchWikipediaSummaryByTitle(externalId, 'es'),
-        3000,
-        null
+      const wikiFallback = await fetchBestWikiSummaryForMedia(
+        fallbackTitle,
+        originalTitle,
+        category
       );
 
       const rawCover = cleanText(body.cover_url, 1500);
@@ -879,8 +1070,12 @@ export default async function handler(req, res) {
       .map((id) => relatedEntities[id]?.labels?.es?.value || relatedEntities[id]?.labels?.en?.value)
       .filter(Boolean);
 
-    const esWikiTitle = entity?.sitelinks?.eswiki?.title || null;
-    const wikiSummary = esWikiTitle ? await fetchWikipediaSummaryByTitle(esWikiTitle, 'es') : null;
+    const wikiSummary = await fetchBestWikiSummaryForMedia(
+      title,
+      originalTitle,
+      category,
+      entity
+    );
 
     const rawBodyCover = cleanText(body.cover_url, 1500);
     const wdImage = extractFirstString(entity, 'P18');
